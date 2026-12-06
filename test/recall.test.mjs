@@ -230,3 +230,26 @@ test('归簇折叠关闭：相同正文条目不折叠，各自出现在命中�
     dup.close()
   }
 })
+
+test('身份权重覆盖：options.identity 透传并改写对应身份 boost', () => {
+  const result = search(db, '星图', { identity: { owner: 2.0, model: 1.0 } })
+  const owned = result.hits.find((h) => h.identity === 'owner')
+  assert.ok(owned, '应命中 owner 条目')
+  assert.equal(owned.identityBoost, 2.0, '覆盖后的 owner 权重应生效')
+})
+
+test('融合权重覆盖：options.fusion 透传，检索不报错且分量正常返回', () => {
+  const result = search(db, '星图', { fusion: { entity: 1.5 } })
+  assert.ok(result.hits.length > 0)
+  for (const h of result.hits) assert.ok(typeof h.score === 'number')
+})
+
+test('分量归一：融合分与归一分量落在 0–1 区间', () => {
+  const result = search(db, '星图 吃饭 剑来')
+  for (const h of result.hits) {
+    assert.ok(h.score >= 0 && h.score <= 1, `融合分越界: ${h.score}`)
+    assert.ok(h.relevance >= 0 && h.relevance <= 1, `relevance 越界`)
+    assert.ok(h.tagN >= 0 && h.tagN <= 1, `tag 归一越界`)
+    assert.ok(h.entityN >= 0 && h.entityN <= 1, `entity 归一越界`)
+  }
+})

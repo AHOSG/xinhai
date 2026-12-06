@@ -111,6 +111,19 @@ test('resolveConfig：缺项回退默认，合法覆盖生效，非法值回退�
   const wrapped = resolveConfig({ xinhai: { recall: { tauDays: 7 } } })
   assert.equal(wrapped.recall.tauDays, 7)
 
+  // 嵌套打分参数覆盖：bm25 / fusion / identity 逐项回退默认，非法值回退默认项。
+  const tuned = resolveConfig({
+    relevance: { bm25: { k1: 2.2 }, fusion: { tag: 0.9 }, identity: { owner: 1.5 } },
+  })
+  assert.equal(tuned.relevance.bm25.k1, 2.2)
+  assert.equal(tuned.relevance.bm25.b, DEFAULTS.relevance.bm25.b)
+  assert.equal(tuned.relevance.fusion.tag, 0.9)
+  assert.equal(tuned.relevance.fusion.trigram, DEFAULTS.relevance.fusion.trigram)
+  assert.equal(tuned.relevance.identity.owner, 1.5)
+  assert.equal(tuned.relevance.identity.model, DEFAULTS.relevance.identity.model)
+  const badNested = resolveConfig({ relevance: { bm25: { k1: 'x' } } })
+  assert.equal(badNested.relevance.bm25.k1, DEFAULTS.relevance.bm25.k1)
+
   // features 默认全关；逐项覆盖与字符串归一生效；xinhai 包裹同口径。
   const baseFeat = resolveConfig({}).features
   for (const key of Object.keys(DEFAULTS.features)) {
@@ -123,30 +136,31 @@ test('resolveConfig：缺项回退默认，合法覆盖生效，非法值回退�
   assert.equal(wrappedFeat.clusterEnabled, true)
 })
 
-test('采集工具注册；空目录执行返回汇总且不抛错', async () => {
+test('collect 管理动作并入 her_xinhai；空目录执行返回汇总且不抛错，独立写库工具不再注册', async () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'collect'),
     dshHome: join(tmp, 'empty-dsh'),
     features: ALL_FEATURES_ON,
   })
-  const collect = ctx._registered.find((d) => d.name === 'her_xinhai_collect')
-  assert.ok(collect, '应注册 her_xinhai_collect')
-  const out = await collect.execute({})
+  assert.equal(ctx._registered.find((d) => d.name === 'her_xinhai_collect'), undefined, '独立写库工具不应再注册')
+  const def = ctx._registered.find((d) => d.name === 'her_xinhai')
+  assert.ok(def, '应注册 her_xinhai')
+  const out = await def.execute({ action: 'collect' })
   assert.equal(out.ok, true)
   assert.ok(out.text.includes('采集完成'))
   app.close()
 })
 
-test('采集指定 session 但无流水时返回未命中提示', async () => {
+test('collect 指定 session 但无流水时返回未命中提示', async () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'collect2'),
     dshHome: join(tmp, 'empty-dsh2'),
     features: ALL_FEATURES_ON,
   })
-  const collect = ctx._registered.find((d) => d.name === 'her_xinhai_collect')
-  const out = await collect.execute({ session: 'nope-session' })
+  const def = ctx._registered.find((d) => d.name === 'her_xinhai')
+  const out = await def.execute({ action: 'collect', session: 'nope-session' })
   assert.equal(out.ok, false)
   assert.ok(out.note.includes('没找到'))
   app.close()
@@ -183,7 +197,7 @@ test('默认全关：不注册检索 / 采集工具，不替主人启用', () =>
   app.close()
 })
 
-test('入口单项：只开检索时注册 her_xinhai，不注册采集工具', () => {
+test('入口单项：只开检索时注册 her_xinhai，不出现独立写库工具', () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'recall-only'),
@@ -217,5 +231,23 @@ test('展示开关 latencyLineEnabled 单项开：出口末尾挂耗时行', asy
   const out = await def.execute({ action: 'list', limit: 5 })
   assert.equal(out.ok, true)
   assert.match(out.text, /耗时 \d+ms|耗时 \d+\.\d+s/)
+  app.close()
+})
+
+test('写库门：群聊（外人侧）调采集被拒；无上下文的后台回调按主人侧放行', async () => {
+  const ctx = mockCtx()
+  const app = apply(ctx, {
+    dataDir: join(tmp, 'collect-gate'),
+    dshHome: join(tmp, 'empty-gate'),
+    features: ALL_FEATURES_ON,
+  })
+  const def = ctx._registered.find((d) => d.name === 'her_xinhai')
+  const groupExec = { session: { id: 'qqb-g-100', header: { id: 'qqb-g-100' }, source: { kind: 'group' } } }
+  const guestOut = await def.execute({ action: 'collect' }, groupExec)
+  assert.equal(guestOut.ok, false)
+  assert.match(guestOut.note, /群聊不可写库采集/)
+
+  const bgOut = await def.execute({ action: 'collect' })
+  assert.ok(bgOut.ok, '自动钩子后台回调不传上下文，按主人侧放行')
   app.close()
 })

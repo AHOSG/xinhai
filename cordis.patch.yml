@@ -25,11 +25,27 @@
         # relevance:
         #   minScore: 0.12   # A4 绝对相关度门槛
         #   satK: 1.2        # BM25 饱和变换 K
+        #   bm25:
+        #     k1: 1.5        # 词频饱和（起步值，待标定）
+        #     b: 0.75        # 长度归一（起步值，待标定）
+        #   fusion:           # 各融合分量起步权重（待标定）
+        #     trigram: 0.2
+        #     tag: 0.4
+        #     recall: 1.0
+        #     entity: 0.8
+        #   identity:         # 身份类型起步权重（待标定）
+        #     owner: 1.0
+        #     heard: 0.95
+        #     model: 0.85
+        #     auto: 0.6
+        #     plugin: 0.6
+        #     unknown: 0.8
 
         # 功能开关：默认全部关闭，由主人逐项选择开启，装配者不替主人决定。true / 'true' 生效，其余回退关闭。
         # features:
         #   recallEnabled: false        # 检索工具 her_xinhai（list / find / state / read）
-        #   collectEnabled: false       # 采集工具 her_xinhai_collect 与自动采集钩子
+        #   collectEnabled: false       # 自动采集钩子（手动归档并入 her_xinhai 的 collect 动作）
+        #   audienceGateEnabled: false  # 受众门：群聊外人侧仅当前群 heard 可见；独立开关
         #   thinkingColdEnabled: false  # reasoning 原文落 cold 冷存 + 指针
         #   toolTraceEnabled: false     # 工具调用痕迹落帧级 toolRefs
         #   entitiesEnabled: false      # 规则实体抽取入 entities 表
@@ -39,9 +55,13 @@
         #   entityBoostEnabled: false   # 实体命中加分分量
         #   recallBoostEnabled: false   # 复现回声抬权分量
         #   identityBoostEnabled: false # 身份类型差异化权重
-        #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓ / 轮×N / 同簇×N）
+        #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
         #   latencyLineEnabled: false    # 返回末尾本次耗时行
+        #   thinkingReadEnabled: false   # read 按需展开调取本条思考原文（与 thinkingColdEnabled 独立；state 不摊开原文）
+
+        # 归簇回填延迟（毫秒）：开库后延迟一次性触发，不挡首查；仅调谐用，非功能开关。
+        # reclusterDelayMs: 1500
 
         # 自动采集两路（独立于 features），默认全关；关闭时不挂监听、不起定时器。
         # autoCollect:
@@ -50,3 +70,8 @@
         #   idleHours: 6
         #   scanIntervalMs: 1800000
         #   batchSize: 5
+        #   # 自动冷存清理：只清冷存副本，绝不自动删库内条目；库条目连带删除只能 gc 手动显式带参。
+        #   gc:
+        #     autoGcEnabled: false   # 自动清理总开关；关则采集收尾后不跑
+        #     gcMaxBytesMb: 0        # 冷存总量阈值（MB），0 = 不按大小清
+        #     gcOlderDays: 0         # 保留天数，0 = 不按日期清
