@@ -4,7 +4,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 
 ## 版本更新
 
-当前 **0.4.0**（2026-12-07）：新增 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取，并完成出口文案收口与检索链路优化。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前 **0.4.1**（2026-12-07）：思考原文展开挂过程隔离标注，model 旧回复 `read` 行尾挂时效注；此前 0.4.0 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取与出口文案收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 边界（锁定）
 
@@ -112,7 +112,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `entityBoostEnabled` | 实体命中加分 | `find` 排序 |
 | `recallBoostEnabled` | 反复调取软抬权 | `find` 排序 |
 | `identityBoostEnabled` | 身份类型差异化权重 | `find` 排序 |
-| `markersEnabled` | 行内挂 `思` / `↑` / `↓` | `list` / `find` 行内标记 |
+| `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
 | `toolTraceLineEnabled` | `read` 末尾挂「本轮工具：…」行 | `read` 出口 |
 | `latencyLineEnabled` | 返回末尾挂耗时行 | 全部动作出口 |
 | `autoCollect.onCompaction` | 压缩落定后单补该会话 | 后台自动采集 |
@@ -210,6 +210,8 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `（本轮还有 N 条）` | 该轮超出条数，留 entry 二次展开 |
 | `本轮工具：工具名[ ×次数][，结果 N 字]；出错标（出错）；…` | 本轮工具痕迹行（`toolTraceLineEnabled` 开），按工具名聚合；成功不写状态词 |
 | `【思考原文】` | 本条思考原文块（`thinkingReadEnabled` 开 + `read` 带 `thinking:true` 才出现） |
+| `（当时的思考过程，不等于最终判断。）` | 思考原文块标题下的隔离注：这是当时的思考过程，不等于最终判断；只在展开原文时挂，字数提示 / 缺副本回退行不挂 |
+| `（当时的回复，不代表仍成立；结论以当前为准。）` | `read` 展开行中 `model` 条目行尾时效注（`markersEnabled` 开）；只提示当时说法、以当前为准，不断定已改口；owner / heard / auto / plugin 不挂 |
 
 ### 规模 / 计数行
 
@@ -302,7 +304,7 @@ xinhai:
 
 | 开关 | 对应功能 | 关闭后 |
 | --- | --- | --- |
-| `markersEnabled` | 行内小标记：思（带思考块）、↑（有上一轮）、↓（有下一轮） | 列表 / 定位结果不带这些提示标记，正文不变 |
+| `markersEnabled` | 行内小标记：思（带思考块）、↑（有上一轮）、↓（有下一轮）；另在 `read` 的 `model` 行尾挂「当时的回复…」时效注 | 列表 / 定位结果不带这些提示标记，`read` 不显时效注；正文不变 |
 | `toolTraceLineEnabled` | read 每轮正文末尾「本轮工具：…」痕迹行 | 出口不显工具行；与 B 档 `toolTraceEnabled` 区分：那是入库记不记，这是出口显不显 |
 | `latencyLineEnabled` | 返回末尾一行本次耗时 | 不显耗时行（耗时仍记进查询日志） |
 | `thinkingReadEnabled` | `read` 带 `thinking:true` 时从该会话冷存回捞本条思考原文，走 thinking 独立额度截断；`state` 只挂回捞提示 | read / state 仍只给字数元信息，不回原文；与 B 档 `thinkingColdEnabled` 区分：那是入库落不落副本，这是出口显不显 |

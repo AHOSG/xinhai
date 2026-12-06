@@ -1,6 +1,6 @@
 {
   "name": "dsh-fish-xinhai",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "心海：fish 旁路长期记忆归档与检索补充层。离线副本隔离采集、SQLite 帧库、词法召回两步式动作面；不改本体 recall，不回写本体 events。",
   "type": "module",
   "main": "lib/fish/index.js",

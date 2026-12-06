@@ -788,6 +788,28 @@ test('展示开关 markersEnabled 单项开：行内恢复相邻轮 / 思考标�
   }
 })
 
+test('read 时效注：markersEnabled 开仅 model 行挂当时回复标注；owner 行与开关关不挂', () => {
+  const { db, close } = openDb(join(tmp, 'stamp.db'))
+  try {
+    ingestSession(db, buildSession('session-ST', '主人提问句', '模型回答句'))
+    const modelId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-ST' AND role='outbound'").get().entryId
+    const ownerId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-ST' AND role='inbound'").get().entryId
+    const on = new BudgetTracker(DEFAULTS.budget)
+    const resOn = runAction(db, 'read', { entry: modelId, around: 1 }, on, { features: { ...DEFAULTS.features, markersEnabled: true } })
+    const modelLine = resOn.text.split('\n').find((l) => l.includes(modelId))
+    const ownerLine = resOn.text.split('\n').find((l) => l.includes(ownerId))
+    assert.ok(modelLine, 'model 行应在 read 展开里')
+    assert.match(modelLine, /当时的回复，不代表仍成立；结论以当前为准/)
+    assert.ok(ownerLine, 'owner 行应在本轮展开里')
+    assert.doesNotMatch(ownerLine, /当时的回复/)
+    const off = new BudgetTracker(DEFAULTS.budget)
+    const resOff = runAction(db, 'read', { entry: modelId }, off, { features: DEFAULTS.features })
+    assert.doesNotMatch(resOff.text, /当时的回复/)
+  } finally {
+    close()
+  }
+})
+
 test('展示开关 toolTraceLineEnabled 关：read 不挂本轮工具痕迹行', () => {
   const { db, close } = openDb(join(tmp, 'c9.db'))
   try {

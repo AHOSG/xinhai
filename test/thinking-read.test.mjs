@@ -72,6 +72,7 @@ test('开关关：带 thinking 参数也不回原文，只出正文', async () =
     })
     assert.ok(res.ok)
     assert.doesNotMatch(res.text, /第一段思考/)
+    assert.doesNotMatch(res.text, /当时的思考过程/)
     assert.match(res.text, /环带分内外两层/)
   } finally {
     close()
@@ -91,6 +92,7 @@ test('开关开 + thinking:true：回捞本条思考原文', async () => {
     assert.ok(res.ok)
     assert.match(res.text, /【思考原文】/)
     assert.match(res.text, /第一段思考：环带分内圈外圈/)
+    assert.match(res.text, /当时的思考过程，不等于最终判断/)
   } finally {
     close()
   }
@@ -110,6 +112,7 @@ test('开关开但不带参：只挂中性字数提示，不回原文', async ()
     assert.match(res.text, /思考块：\d+ 字/)
     assert.match(res.text, /thinking:true/)
     assert.doesNotMatch(res.text, /第一段思考/)
+    assert.doesNotMatch(res.text, /当时的思考过程/)
   } finally {
     close()
   }
@@ -129,6 +132,7 @@ test('冷存缺失 / 本条记录找不到：中性回退，不抛栈', async ()
     })
     assert.ok(res.ok)
     assert.match(res.text, /思考副本不可用/)
+    assert.doesNotMatch(res.text, /当时的思考过程/)
   } finally {
     close()
   }
@@ -165,6 +169,7 @@ test('thinking 独立额度截断：不占正文池，超限挂截断提示', as
     assert.ok(res.ok)
     assert.match(res.text, /思考原文已按独立额度截断/)
     assert.doesNotMatch(res.text, /先确认口径/)
+    assert.match(res.text, /当时的思考过程/)
     assert.ok(budget.thinkingUsed > 0, '思考字符走 thinking 独立分账')
   } finally {
     close()
