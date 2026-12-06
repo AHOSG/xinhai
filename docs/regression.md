@@ -113,7 +113,7 @@
 - replace 旧稿残留清理（X6-3）：`surfaceOp={op:'replace',startSeq,endSeq}` 按闭端点展开被替换 seq 集合随帧带出；writer 落库时同 `(sessionId, seq)` 先清旧派生（terms / entities / sidecar）再写新稿，entryId 不同的残留旧行删除；区间内在库旧条目清派生并打墓碑，找不到旧条目的 seq 跳过、不补幽灵行、不波及其他会话。append 路径不变。真机口径：27 份 v4 流水里 replace 357 条，345 条单 seq（多为 system/tool 非正文事件），12 条大区间为压缩检查点；区间端点含闭端点，`sourceEventSeqs` 与单 seq 区间一致，大区间以 seq 范围为准。
 
 **缺口（未做硬隔离）**
-- B4 群/私受众门：检索不按 scene 硬过滤，仅粗 sessionId 比对；群聊与私聊记忆当前会混召（工作区 cwd 隔离已接，群/私细分未接）。
+- B4 群/私受众门（已落地，`audienceGateEnabled` 独立开关）：`audience.js` 场景二分类——group 判外人侧，私聊 / 频道 / 判不出 / 缺字段兜底主人侧；主人侧六档身份全可见，外人侧仅 heard 且只限当前群会话（owner / model / auto / plugin / unknown 隐藏，model 保守不放开）。检索门：外人侧拒跨工作区、缺群目录拦截；主人侧未跨区缺目录拦截防串区。写库门：外人侧拒采集（后台自动钩子不传 audience，按主人侧放行）；gc / diag 等管理动作外人侧拦截。直调 / 未传 audience 按主人侧兼容不过滤。残留边界：只分群 / 私两侧，不做细粒度认人。
 - 身份不合并：heard 多条来源不挂到同一人；改口 / 删除只按条目墓碑，没有跨条目传播。
 - 正文敏感内容未做脱敏（仅挡工具名外形）；本地单用户旁路，首版不设多用户访问权限。
 
@@ -131,7 +131,7 @@
 - 工具凭据 / 思考不进索引：`toolRefs`、`thinking` 只落帧级 / 条目元信息，不切词进 `terms` 倒排；「那天用某工具查过什么」这类词法检索查不到，需走 state / 后续旁路。
 - 思考原文冷存（二期已落）：reasoning 原文按会话落 `cold/<sessionId>/reasoning.jsonl` 明文，`entries.thinkingRef` 存相对指针；原文不进正文列 / 倒排 / 实体。调取出口（N15 已落）：`thinkingReadEnabled` 独立开关（默认关），`read` 带 `thinking:true` 按 entryId 回捞本条，走 thinking 独立额度截断，`state` 不摊开；缺副本 / 找不到条目中性回退。历史 v2 条目无指针，回捞自然落空。
 - 撤回墓碑：`tombstone` 列有读时自过滤；X6-1 已在 parser/writer 预留识别口（撤回字段 / 事件 type 命中即写碑、不进倒排）。但当前 v4 流水不带撤回信号、宿主也不推撤回源，识别分支空转，库里不会自行产生墓碑条目；库内已撤回内容仍可能被检索到，彻底清理只能走 `gc` 手动连带删条目。
-- B4 受众门：离线回退粗版 sessionId 比对；撤回墓碑已自过滤；工作区 cwd 已隔离，群/私受众细分未接。
+- B4 受众门（已落地）：场景二分类 + 身份可见矩阵 + 检索 / 写库 / 管理三门，由 `audienceGateEnabled` 独立开关控制（详见上「缺口」段受众门条目）；离线脚本 / 内核直调未传 audience 按主人侧放行，群聊外人侧仅回当前群 heard。撤回墓碑已自过滤；工作区 cwd 已隔离。
 - B6 长内容指针化：长条目仍整段入库，指针与冷存拆分未做。
 - 采集触发链路：**手动归档**走 `her_xinhai` 的 `collect` 动作（主人侧；枚举 zstd → 冷存副本隔离 → 解析落库，幂等，可按 session 单补）；**自动调度钩子**已接两路——压缩落定事件（`compaction/end` 且无 `data.error`）单补该会话、静止轮询兜底（跳过已 committed 会话、静止超 `idleHours`，按 `batchSize` 切一批）。两路各自独立开关 `autoCollect.onCompaction` / `autoCollect.onIdleScan`，默认全 false；开关关闭时不挂监听、不起定时器，停用即零后台；会话级 busy 闸防重入，单份失败不中断。
 - **离线一次性导入**（方案 A，0.4.2）：`scripts/import-all.mjs` 命令行直调，不注册进宿主工具面、不挂自动钩子；编排 `lib/fish/ingest/import-all.js` 跨批循环补缺（`--refresh` 重扫已归档、`--session` 单补），复用同一冷存隔离、离线解析、批次写隔离与幂等去重；不自动删旧条目。管线档位不走宿主 `features`，由 `--features on|off` 显式指定，缺省 `off` 与外发出厂一致；单份失败不中断整轮。
