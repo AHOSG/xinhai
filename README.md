@@ -4,7 +4,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 
 ## 版本更新
 
-当前 **0.4.1**（2026-12-07）：思考原文展开挂过程隔离标注，model 旧回复 `read` 行尾挂时效注；此前 0.4.0 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取与出口文案收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前 **0.4.2**（2026-12-07）：新增离线存量一次性导入脚本（方案 A，命令行直调，不进工具面、不挂自动钩子）；0.4.1 含思考过程隔离标注与 model 旧回复时效注；此前 0.4.0 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取与出口文案收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 边界（锁定）
 
@@ -63,7 +63,10 @@ lib/
       text.js                    fish 流水口径的身份 / 场景判定与群聊桥接信封剥壳（绑 v4 结构）
       thinking.js                reasoning 原文落 cold 独立 jsonl，库内存相对指针；读取口转发内核 thinking-cold
       collect.js                 采集编排：发现会话文件、拷贝隔离副本、解压、解析（不写帧库）
+      import-all.js              离线存量一次性导入编排：跨批循环补缺 / 重扫，复用同一冷存隔离与落库链路，依赖可注入便于单测
       zstd.js                    会话多帧 zstd 解压（按块结构走帧边界，逐帧解压拼接）
+scripts/
+      import-all.mjs             命令行离线导入入口（不进宿主工具面、不挂自动钩子），重建库 / 大批历史补录用
 test/                           纯函数单测与回归考卷（见 docs/regression.md）
 ```
 
@@ -250,6 +253,27 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 - 装好后把 `her_xinhai` 加进 `~/.dsh-fish/config.json` 的 `tools.allow`，工具面才会出现；检索与主人侧归档 / 归类 / 清理 / 诊断动作都在这一个工具里。
 - 起步阈值（出口预算、回声衰减、相关度门槛）可在 patch.yml 的 `config.budget / recall / relevance` 覆盖；自动采集开关与阈值走 `config.autoCollect`（`onCompaction` / `onIdleScan` 默认 false，`idleHours` 默认 6、`scanIntervalMs` 默认 30 分钟、`batchSize` 默认 5）；自动冷存清理走 `config.autoCollect.gc`（`autoGcEnabled` 默认 false，`gcMaxBytesMb` / `gcOlderDays` 默认 0 = 不按该维度清）；缺项或非法值回退内核默认，模板见 `cordis.patch.yml` 注释示例。
 - 各项功能由 `config.features` 下的独立开关控制，**默认全部关闭**；详见下方「功能开关」一节。
+
+## 离线导入脚本（方案 A，主人本机维护用）
+
+- 不进宿主工具面、不挂自动钩子；命令行直调，用于重建帧库后补录历史流水、或大批存量一次性灌入。复用采集链路的冷存隔离、离线解析、批次写隔离与幂等去重；默认只补缺采会话，重跑不重复入库；**不自动删旧条目**。
+- 用法（源码根目录下）：
+
+```bash
+node scripts/import-all.mjs [选项]
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `--fish-root <dir>` | 心海根目录（默认 `~/.dsh-fish`） |
+| `--dsh-home <dir>` | 本体流水目录（默认 `~/.dsh`） |
+| `--data-dir <dir>` | 帧库 / 冷存目录（默认 `<fish-root>/xinhai`） |
+| `--batch-size <n>` | 每批份数 1~50（默认 10） |
+| `--session <id>` | 只补指定会话 |
+| `--refresh` | 强制重扫已归档会话（默认跳过） |
+| `--features on\|off` | 入库管线档位：`on` 全开 / `off` 全关（默认 `off`，与外发出厂一致） |
+
+- 单份会话失败不中断整轮，错误列在输出末尾；枚举 / 开库失败退出码 1。离线脚本不走宿主 `features` 配置，管线档位由 `--features` 显式指定。
 
 ## 功能开关（默认全关，由主人选择）
 

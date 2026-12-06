@@ -134,6 +134,7 @@
 - B4 受众门：离线回退粗版 sessionId 比对；撤回墓碑已自过滤；工作区 cwd 已隔离，群/私受众细分未接。
 - B6 长内容指针化：长条目仍整段入库，指针与冷存拆分未做。
 - 采集触发链路：**手动归档**走 `her_xinhai` 的 `collect` 动作（主人侧；枚举 zstd → 冷存副本隔离 → 解析落库，幂等，可按 session 单补）；**自动调度钩子**已接两路——压缩落定事件（`compaction/end` 且无 `data.error`）单补该会话、静止轮询兜底（跳过已 committed 会话、静止超 `idleHours`，按 `batchSize` 切一批）。两路各自独立开关 `autoCollect.onCompaction` / `autoCollect.onIdleScan`，默认全 false；开关关闭时不挂监听、不起定时器，停用即零后台；会话级 busy 闸防重入，单份失败不中断。
+- **离线一次性导入**（方案 A，0.4.2）：`scripts/import-all.mjs` 命令行直调，不注册进宿主工具面、不挂自动钩子；编排 `lib/fish/ingest/import-all.js` 跨批循环补缺（`--refresh` 重扫已归档、`--session` 单补），复用同一冷存隔离、离线解析、批次写隔离与幂等去重；不自动删旧条目。管线档位不走宿主 `features`，由 `--features on|off` 显式指定，缺省 `off` 与外发出厂一致；单份失败不中断整轮。
 - 本体 events 标签挂接、本体计数旁参叠加（B1 第二路）未接。
 - 短正文 + 小库 idf 失真，个别无关命中相关度偏高；门槛 / 权重待真机分布标定。
 - 预留占位（首版有意留空，二期再填）：`clusterId` 已落「完全重复」归簇键；近重复（不同措辞复述）聚类仍留占位，待阈值有分布依据后再接。sidecar `verdict` 全 `active`，未接改口 / 定稿 / 否定判断。
