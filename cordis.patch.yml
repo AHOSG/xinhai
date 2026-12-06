@@ -1,0 +1,52 @@
+# dsh-fish-xinhai：心海旁路记忆归档与检索补充层。
+# 分发安装时把本条目合进 profile 的 cordis.patch.yml；fishRoot / dshHome 按本机路径填。
+- insert:
+    - id: fish-xinhai
+      name: dsh-fish-xinhai
+      config:
+        # 路径约定（不传则回退 ~/.dsh-fish 与 ~/.dsh）。
+        fishRoot: "C:/Users/<you>/.dsh-fish"
+        dshHome: "C:/Users/<you>/.dsh"
+        # dataDir: "C:/Users/<you>/.dsh-fish/xinhai"
+        # timeZone: "Asia/Shanghai"
+
+        # 可选：起步阈值覆盖；缺项 / 非法值回退内核 DEFAULTS。以下均为示例，注释掉即用默认。
+        # budget:
+        #   list: 1500
+        #   find: 2000
+        #   read: 4000
+        #   state: 3000
+        #   windowMs: 600000
+        #   windowMaxChars: 12000
+        #   thinking: 2000
+        # recall:
+        #   tauDays: 14      # 复现回声衰减 τ（天）
+        #   windowTau: 3     # 只数 3τ 窗口内
+        # relevance:
+        #   minScore: 0.12   # A4 绝对相关度门槛
+        #   satK: 1.2        # BM25 饱和变换 K
+
+        # 功能开关：默认全部关闭，由主人逐项选择开启，装配者不替主人决定。true / 'true' 生效，其余回退关闭。
+        # features:
+        #   recallEnabled: false        # 检索工具 her_xinhai（list / find / state / read）
+        #   collectEnabled: false       # 采集工具 her_xinhai_collect 与自动采集钩子
+        #   thinkingColdEnabled: false  # reasoning 原文落 cold 冷存 + 指针
+        #   toolTraceEnabled: false     # 工具调用痕迹落帧级 toolRefs
+        #   entitiesEnabled: false      # 规则实体抽取入 entities 表
+        #   clusterEnabled: false       # 完全重复条目归簇 + 同簇折叠
+        #   trivialFilterEnabled: false # 短应答 / 表情 / 标点条剔除
+        #   bridgeUnwrapEnabled: false  # 群聊桥接信封剥壳、拆说话人
+        #   entityBoostEnabled: false   # 实体命中加分分量
+        #   recallBoostEnabled: false   # 复现回声抬权分量
+        #   identityBoostEnabled: false # 身份类型差异化权重
+        #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓ / 轮×N / 同簇×N）
+        #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
+        #   latencyLineEnabled: false    # 返回末尾本次耗时行
+
+        # 自动采集两路（独立于 features），默认全关；关闭时不挂监听、不起定时器。
+        # autoCollect:
+        #   onCompaction: false
+        #   onIdleScan: false
+        #   idleHours: 6
+        #   scanIntervalMs: 1800000
+        #   batchSize: 5

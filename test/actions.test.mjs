@@ -1,0 +1,699 @@
+/**
+ * actions 单测：list / find / read / state 四动作面出口与预算截断。
+ */
+
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '../lib/core/db.js'
+import { parseSession } from '../lib/fish/ingest/parse.js'
+import { ingestSession } from '../lib/core/store/writer.js'
+import { runAction } from '../lib/core/recall/actions.js'
+import { BudgetTracker } from '../lib/core/recall/budget.js'
+import { DEFAULTS } from '../lib/core/config.js'
+
+let tmp
+before(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'xinhai-actions-'))
+})
+after(() => {
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+const TS = 1733452800000
+const line = (obj) => JSON.stringify(obj)
+
+function buildSession(id, userText, assistantText, cwd = 'C:/x') {
+  const text = [
+    line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+    line({
+      type: 'user/message', seq: 2, time: TS + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: userText }] },
+    }),
+    line({
+      type: 'assistant/message', seq: 4, time: TS + 2000,
+      data: { turn: 1, message: { content: [{ type: 'text', text: assistantText }] } },
+    }),
+  ].join('\n')
+  return parseSession(text, { id })
+}
+
+function buildMultiTurn(id, turns) {
+  const lines = [
+    line({ type: 'session', id, createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+  ]
+  let seq = 1
+  turns.forEach((t, i) => {
+    const turn = i + 1
+    lines.push(line({ type: 'turn/start', seq: seq++, time: TS + i * 3000, data: { turn } }))
+    lines.push(line({
+      type: 'user/message', seq: seq++, time: TS + i * 3000 + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: t.user }] },
+    }))
+    lines.push(line({
+      type: 'assistant/message', seq: seq++, time: TS + i * 3000 + 2000,
+      data: { turn, message: { content: [{ type: 'text', text: t.assistant }] } },
+    }))
+  })
+  return parseSession(lines.join('\n'), { id })
+}
+
+function seed(db) {
+  ingestSession(db, buildSession('session-A', '帮我看下星图的环带结构', '好的，环带分内外两层。'))
+  ingestSession(db, buildSession('session-B', '今天中午吃了什么饭', '吃了米饭和青菜。'))
+}
+
+test('list：列目录，含日期、身份与条目 id', () => {
+  const { db, close } = openDb(join(tmp, 'a1.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    assert.ok(res.hits >= 2)
+    assert.match(res.text, /2026-12-0[1-9]|20\d\d-\d\d-\d\d/)
+    assert.match(res.text, /session-A:2|session-B:2/)
+  } finally {
+    close()
+  }
+})
+
+test('find：按实词命中会话 A，短摘录带分量', () => {
+  const { db, close } = openDb(join(tmp, 'a2.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '星图环带' }, budget)
+    assert.ok(res.ok)
+    assert.ok(res.hits.length > 0)
+    assert.match(res.text, /环带/)
+    assert.match(res.text, /relevance|bm/)
+  } finally {
+    close()
+  }
+})
+
+test('read：默认只出指定条目本条原文', () => {
+  const { db, close } = openDb(join(tmp, 'a3.db'))
+  try {
+    seed(db)
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-A' AND role='inbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /星图的环带结构/)
+    assert.match(res.text, new RegExp(entryId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  } finally {
+    close()
+  }
+})
+
+test('state：返回身份 / 来源 / 在库状态，侧车缺失有兜底', () => {
+  const { db, close } = openDb(join(tmp, 'a4.db'))
+  try {
+    seed(db)
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-B'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'state', { entry: entryId }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /身份:/)
+    assert.match(res.text, /在库|已撤回/)
+  } finally {
+    close()
+  }
+})
+
+test('find 无 query / read 无 entry：静默返回 not ok，不抛错', () => {
+  const { db, close } = openDb(join(tmp, 'a5.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    assert.equal(runAction(db, 'find', {}, budget).ok, false)
+    assert.equal(runAction(db, 'read', {}, budget).ok, false)
+  } finally {
+    close()
+  }
+})
+
+test('list offset：翻页跳过前 offset 条，第二页不返回空目录', () => {
+  const { db, close } = openDb(join(tmp, 'a6.db'))
+  try {
+    seed(db)
+    const p1 = runAction(db, 'list', { limit: 1, offset: 0 }, new BudgetTracker(DEFAULTS.budget))
+    const p2 = runAction(db, 'list', { limit: 1, offset: 1 }, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(p1.ok && p2.ok)
+    assert.ok(p1.text.trim().length > 0)
+    assert.ok(p2.text.trim().length > 0)
+    assert.notEqual(p1.text, p2.text)
+  } finally {
+    close()
+  }
+})
+
+test('budget：list / read 出口记账，滑动窗口累计增长', () => {
+  const { db, close } = openDb(join(tmp, 'a7.db'))
+  try {
+    seed(db)
+    const listBudget = new BudgetTracker(DEFAULTS.budget)
+    runAction(db, 'list', {}, listBudget)
+    assert.ok(listBudget.windowChars(Date.now()) > 0)
+
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-A' AND role='inbound'").get().entryId
+    const readBudget = new BudgetTracker(DEFAULTS.budget)
+    runAction(db, 'read', { entry: entryId }, readBudget)
+    assert.ok(readBudget.windowChars(Date.now()) > 0)
+  } finally {
+    close()
+  }
+})
+
+test('find 空结果：回一行库规模（条数 + 日期范围），分清「库里没有」与「没搜对词」', () => {
+  const { db, close } = openDb(join(tmp, 'a8.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '量子拓扑叠层反应堆' }, budget)
+    assert.ok(res.ok)
+    assert.equal(res.hits.length, 0)
+    assert.match(res.text, /库内 \d+ 条/)
+    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+  } finally {
+    close()
+  }
+})
+
+test('find 空库：提示还没有归档条目，不报规模日期范围', () => {
+  const { db, close } = openDb(join(tmp, 'a9.db'))
+  try {
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '随便查查' }, budget)
+    assert.ok(res.ok)
+    assert.equal(res.hits.length, 0)
+    assert.match(res.text, /库内还没有归档条目/)
+  } finally {
+    close()
+  }
+})
+
+test('find 有命中：结果末尾也挂库规模行，避免把小库的命中当成全部', () => {
+  const { db, close } = openDb(join(tmp, 'a10.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '星图环带' }, budget)
+    assert.ok(res.ok)
+    assert.ok(res.hits.length > 0)
+    assert.match(res.text, /库内 \d+ 条/)
+    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+  } finally {
+    close()
+  }
+})
+
+test('list 有命中：目录末尾也挂库规模行', () => {
+  const { db, close } = openDb(join(tmp, 'a11.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 \d+ 条/)
+    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+  } finally {
+    close()
+  }
+})
+
+test('state 不传 entry：回当前作用域总览规模，不再报「需要 entry」', () => {
+  const { db, close } = openDb(join(tmp, 'a12.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'state', {}, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 \d+ 条/)
+    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+  } finally {
+    close()
+  }
+})
+
+test('state 无 entry 空库：提示还没有归档条目', () => {
+  const { db, close } = openDb(join(tmp, 'a13.db'))
+  try {
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'state', {}, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内还没有归档条目/)
+  } finally {
+    close()
+  }
+})
+
+test('find 命中：摘录取本条正文，不串用同帧首句（身份 / 内容不错位）', () => {
+  const { db, close } = openDb(join(tmp, 'a14.db'))
+  try {
+    ingestSession(db, buildSession('session-C', '阿尔法伽马首句提问', '贝塔德尔塔回复内容'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '贝塔德尔塔' }, budget)
+    assert.ok(res.ok)
+    assert.ok(res.hits.length > 0)
+    assert.match(res.text, /贝塔德尔塔/)
+    assert.doesNotMatch(res.text, /阿尔法伽马/)
+  } finally {
+    close()
+  }
+})
+
+test('read：只给数字 seq + session 可回退查到条目', () => {
+  const { db, close } = openDb(join(tmp, 'a15.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: '2', session: 'session-A' }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /星图的环带结构/)
+  } finally {
+    close()
+  }
+})
+
+test('read 默认只出本条：不带相邻轮，并附 around:1 展开提示', () => {
+  const { db, close } = openDb(join(tmp, 'a16.db'))
+  try {
+    ingestSession(db, buildMultiTurn('session-M', [
+      { user: '第一轮说的门轴位置', assistant: '第一轮回复门外半扇' },
+      { user: '第二轮说的环带结构', assistant: '第二轮回复内外两层' },
+      { user: '第三轮说的材料厚度', assistant: '第三轮回复玻璃加厚' },
+    ]))
+    const entryId = db.prepare(
+      "SELECT entryId FROM entries WHERE sessionId='session-M' AND role='inbound' ORDER BY seq ASC",
+    ).all()[1].entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /第二轮说的环带结构/)
+    assert.doesNotMatch(res.text, /第一轮说的门轴位置/)
+    assert.doesNotMatch(res.text, /第三轮说的材料厚度/)
+    assert.match(res.text, /around:1/)
+  } finally {
+    close()
+  }
+})
+
+test('read around:1：跨帧取前后各一轮，每轮带整轮正文并标轮边界', () => {
+  const { db, close } = openDb(join(tmp, 'a17.db'))
+  try {
+    ingestSession(db, buildMultiTurn('session-N', [
+      { user: '前轮用户问句', assistant: '前轮模型回答' },
+      { user: '本轮用户问句', assistant: '本轮模型回答' },
+      { user: '后轮用户问句', assistant: '后轮模型回答' },
+    ]))
+    const entryId = db.prepare(
+      "SELECT entryId FROM entries WHERE sessionId='session-N' AND role='inbound' ORDER BY seq ASC",
+    ).all()[1].entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId, around: 1 }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /── 上一轮 ──/)
+    assert.match(res.text, /── 本轮 ──/)
+    assert.match(res.text, /── 下一轮 ──/)
+    assert.match(res.text, /前轮用户问句/)
+    assert.match(res.text, /前轮模型回答/)
+    assert.match(res.text, /本轮用户问句/)
+    assert.match(res.text, /本轮模型回答/)
+    assert.match(res.text, /后轮用户问句/)
+    assert.match(res.text, /后轮模型回答/)
+    assert.match(res.text, /▶/)
+  } finally {
+    close()
+  }
+})
+
+test('read 单轮会话：无相邻轮，不附 around:1 提示', () => {
+  const { db, close } = openDb(join(tmp, 'a18.db'))
+  try {
+    seed(db)
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-A' AND role='inbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget)
+    assert.ok(res.ok)
+    assert.doesNotMatch(res.text, /around:1/)
+  } finally {
+    close()
+  }
+})
+
+function seedTwoScope(db) {
+  ingestSession(db, buildSession('scope-A', '星图环带结构讨论', '环带分内外两层。', 'C:/x'))
+  ingestSession(db, buildSession('scope-B', '午饭吃了米饭青菜', '米饭配青菜。', 'C:/y'))
+}
+
+/** assistant 只带 reasoning、无正文：落一条思考空壳；user 问句仍是正文 inbound。 */
+function buildShellSession(id, userText, cwd) {
+  const text = [
+    line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+    line({
+      type: 'user/message', seq: 2, time: TS + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: userText }] },
+    }),
+    line({
+      type: 'assistant/message', seq: 3, time: TS + 2000,
+      data: { turn: 1, message: { content: [{ type: 'reasoning', text: '斟酌了一下措辞，倾向先确认需求。' }] } },
+    }),
+  ].join('\n')
+  return parseSession(text, { id })
+}
+
+test('规模行：限定工作区时，隔壁/路过归档另计条数，不参与检索', () => {
+  const { db, close } = openDb(join(tmp, 'b1.db'))
+  try {
+    seedTwoScope(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', { cwd: 'C:/x' }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 2 条/)
+    assert.match(res.text, /隔壁\/路过归档 2 条，不参与检索/)
+  } finally {
+    close()
+  }
+})
+
+test('规模行：同工作区被 session 收窄的条目不算隔壁，不出现隔壁附注', () => {
+  const { db, close } = openDb(join(tmp, 'b1b.db'))
+  try {
+    seed(db) // session-A / session-B 同在 C:/x
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', { session: 'session-A' }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 2 条/)
+    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+  } finally {
+    close()
+  }
+})
+
+test('规模行：allWorkspaces 跨区时不出现隔壁附注', () => {
+  const { db, close } = openDb(join(tmp, 'b2.db'))
+  try {
+    seedTwoScope(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', { allWorkspaces: true }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 4 条/)
+    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+  } finally {
+    close()
+  }
+})
+
+test('规模行：当前作用域为空但全库有归档时，仍标出隔壁条数，不静默当成没有', () => {
+  const { db, close } = openDb(join(tmp, 'b3.db'))
+  try {
+    seedTwoScope(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', { cwd: 'C:/zz' }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /当前作用域库内没有归档条目/)
+    assert.match(res.text, /隔壁\/路过归档 4 条，不参与检索/)
+  } finally {
+    close()
+  }
+})
+
+test('规模行：隔壁计数双列正文与思考空壳，壳不混进正文', () => {
+  const { db, close } = openDb(join(tmp, 'b4.db'))
+  try {
+    ingestSession(db, buildSession('scope-A', '星图环带结构讨论', '环带分内外两层。', 'C:/x'))
+    ingestSession(db, buildSession('scope-B', '午饭吃了米饭青菜', '米饭配青菜。', 'C:/y'))
+    ingestSession(db, buildShellSession('scope-B-shell', '隔壁只思考没正文的问句', 'C:/y'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', { cwd: 'C:/x' }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /库内 2 条/)
+    // 隔壁 C:/y：正常会话 2 正文 + 壳会话 user 1 正文 + assistant 1 壳 → 正文 3、壳 1、总数 4
+    assert.match(res.text, /隔壁\/路过归档 4 条（正文 3，思考空壳 1），不参与检索/)
+  } finally {
+    close()
+  }
+})
+
+test('list 同帧多条：摘录取本条正文，不串用帧首句', () => {
+  const { db, close } = openDb(join(tmp, 'a19.db'))
+  try {
+    ingestSession(db, buildSession('session-C', '阿尔法主人首句提问', '贝塔模型回答内容'))
+    const modelId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-C' AND role='outbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    const modelLine = res.text.split('\n').find((l) => l.includes(modelId))
+    assert.ok(modelLine, 'model 条目应出现在 list')
+    assert.match(modelLine, /贝塔模型回答内容/)
+    assert.doesNotMatch(modelLine, /阿尔法主人首句提问/)
+  } finally {
+    close()
+  }
+})
+
+function buildThinkingMulti(id, turns) {
+  const lines = [line({ type: 'session', id, createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} })]
+  let seq = 1
+  turns.forEach((t, i) => {
+    const turn = i + 1
+    lines.push(line({ type: 'turn/start', seq: seq++, time: TS + i * 3000, data: { turn } }))
+    lines.push(line({
+      type: 'user/message', seq: seq++, time: TS + i * 3000 + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: t.user }] },
+    }))
+    lines.push(line({
+      type: 'assistant/message', seq: seq++, time: TS + i * 3000 + 2000,
+      data: { turn, message: { content: [{ type: 'reasoning', text: `思考${turn}` }, { type: 'text', text: t.assistant }] } },
+    }))
+  })
+  return parseSession(lines.join('\n'), { id })
+}
+
+test('list 行标记：相邻轮 ↑↓ 与思考块 思', () => {
+  const { db, close } = openDb(join(tmp, 'c1.db'))
+  try {
+    ingestSession(db, buildThinkingMulti('session-T', [
+      { user: '第一轮门轴位置', assistant: '第一轮门外半扇' },
+      { user: '第二轮环带结构', assistant: '第二轮内外两层' },
+      { user: '第三轮材料厚度', assistant: '第三轮玻璃加厚' },
+    ]))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    const inbound = db
+      .prepare("SELECT entryId FROM entries WHERE sessionId='session-T' AND role='inbound' ORDER BY seq ASC")
+      .all()
+    const lineOf = (id) => res.text.split('\n').find((l) => l.includes(id))
+    // 首帧：只有下一轮；中帧：前后都有；末帧：只有上一轮。
+    assert.match(lineOf(inbound[0].entryId), /↓/)
+    assert.doesNotMatch(lineOf(inbound[0].entryId), /↑/)
+    assert.match(lineOf(inbound[1].entryId), /↑↓/)
+    assert.match(lineOf(inbound[2].entryId), /↑/)
+    assert.doesNotMatch(lineOf(inbound[2].entryId), /↓/)
+    // assistant 正文行带思考块标记。
+    const outbound = db
+      .prepare("SELECT entryId FROM entries WHERE sessionId='session-T' AND role='outbound' ORDER BY seq ASC")
+      .all()
+    assert.match(lineOf(outbound[0].entryId), /思/)
+  } finally {
+    close()
+  }
+})
+
+function buildSameTurn(id, texts, cwd = 'C:/x') {
+  const lines = [line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} })]
+  let seq = 1
+  lines.push(line({ type: 'turn/start', seq: seq++, time: TS, data: { turn: 1 } }))
+  texts.forEach((t, i) => {
+    lines.push(line({
+      type: 'user/message', seq: seq++, time: TS + i * 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: t }] },
+    }))
+  })
+  lines.push(line({
+    type: 'assistant/message', seq: seq++, time: TS + 3000,
+    data: { turn: 1, message: { content: [{ type: 'text', text: '统一回复' }] } },
+  }))
+  return parseSession(lines.join('\n'), { id })
+}
+
+test('list 同轮多条：标明同一轮 轮×N，不伪装成多件事', () => {
+  const { db, close } = openDb(join(tmp, 'c2.db'))
+  try {
+    ingestSession(db, buildSameTurn('session-S', ['门轴在左侧', '把手是铜的']))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    const inbound = db
+      .prepare("SELECT entryId FROM entries WHERE sessionId='session-S' AND role='inbound' ORDER BY seq ASC")
+      .all()
+    assert.equal(inbound.length, 2)
+    const lineOf = (id) => res.text.split('\n').find((l) => l.includes(id))
+    // 同一轮正文共 3 条（2 条发问 + 1 条回复），两行发问都标轮×3。
+    assert.match(lineOf(inbound[0].entryId), /轮×3/)
+    assert.match(lineOf(inbound[1].entryId), /轮×3/)
+  } finally {
+    close()
+  }
+})
+
+function buildDupSession(id, dupText, reply, cwd = 'C:/x') {
+  const lines = [
+    line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+    line({
+      type: 'user/message', seq: 2, time: TS + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: dupText }] },
+    }),
+    line({
+      type: 'user/message', seq: 3, time: TS + 1500,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: dupText }] },
+    }),
+    line({
+      type: 'assistant/message', seq: 4, time: TS + 2000,
+      data: { turn: 1, message: { content: [{ type: 'text', text: reply }] } },
+    }),
+  ]
+  return parseSession(lines.join('\n'), { id })
+}
+
+test('find 同簇折叠：完全重复只显最高分代表一条，标同簇×2', () => {
+  const { db, close } = openDb(join(tmp, 'c3.db'))
+  try {
+    ingestSession(db, buildDupSession('session-D', '星图环带双层结构', '回复一句不相干的话'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '环带双层' }, budget)
+    assert.ok(res.ok)
+    assert.equal(res.hits.length, 1)
+    assert.match(res.text, /同簇×2/)
+  } finally {
+    close()
+  }
+})
+
+test('list 同簇折叠：重复正文只显最新代表一条，不占两行', () => {
+  const { db, close } = openDb(join(tmp, 'c4.db'))
+  try {
+    ingestSession(db, buildDupSession('session-E', '星图环带双层结构', '回复一句不相干的话'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget)
+    assert.ok(res.ok)
+    const inbound = db.prepare("SELECT entryId FROM entries WHERE role='inbound'").all()
+    assert.equal(inbound.length, 2)
+    const shown = res.text.split('\n').filter((l) => inbound.some((x) => l.includes(x.entryId)))
+    assert.equal(shown.length, 1)
+    assert.match(shown[0], /同簇×2/)
+  } finally {
+    close()
+  }
+})
+
+function buildToolSession(id, cwd = 'C:/x') {
+  const lines = [
+    line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+    line({
+      type: 'user/message', seq: 2, time: TS + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: '帮我翻一下上次的环带记忆' }] },
+    }),
+    line({ type: 'tool/call', seq: 3, time: TS + 1100, data: { callId: 'c1', name: 'her_xinhai_find' } }),
+    line({
+      type: 'tool/result', seq: 4, time: TS + 1200,
+      data: { message: { toolCallId: 'c1', isError: false, content: [{ type: 'text', text: '命中三条环带记录' }] } },
+    }),
+    line({ type: 'tool/call', seq: 5, time: TS + 1300, data: { callId: 'c2', name: 'her_xinhai_collect' } }),
+    line({
+      type: 'tool/result', seq: 6, time: TS + 1400,
+      data: { message: { toolCallId: 'c2', isError: true, content: [{ type: 'text', text: '采集超时' }] } },
+    }),
+    line({
+      type: 'assistant/message', seq: 7, time: TS + 2000,
+      data: { turn: 1, message: { content: [{ type: 'text', text: '环带的事我记起来了' }] } },
+    }),
+  ]
+  return parseSession(lines.join('\n'), { id })
+}
+
+test('read：本轮块尾补一行工具痕迹（成功 / 出错 / 结果字数）', () => {
+  const { db, close } = openDb(join(tmp, 'c5.db'))
+  try {
+    ingestSession(db, buildToolSession('session-T'))
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-T' AND role='inbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /本轮工具：/)
+    assert.match(res.text, /her_xinhai_find（成功，结果 \d+ 字）/)
+    assert.match(res.text, /her_xinhai_collect（出错/)
+  } finally {
+    close()
+  }
+})
+
+test('read：本轮没调工具时不挂工具痕迹行', () => {
+  const { db, close } = openDb(join(tmp, 'c6.db'))
+  try {
+    seed(db)
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-A' AND role='inbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget)
+    assert.doesNotMatch(res.text, /本轮工具：/)
+  } finally {
+    close()
+  }
+})
+
+test('展示开关 markersEnabled 关：list 行内不带 ↑↓ / 思 / 轮× / 同簇×', () => {
+  const { db, close } = openDb(join(tmp, 'c7.db'))
+  try {
+    ingestSession(db, buildThinkingMulti('session-MK', [
+      { user: '第一轮门轴位置', assistant: '第一轮门外半扇' },
+      { user: '第二轮环带结构', assistant: '第二轮内外两层' },
+    ]))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget, { features: DEFAULTS.features })
+    assert.ok(res.ok)
+    assert.doesNotMatch(res.text, /↑|↓|思|轮×|同簇×/)
+  } finally {
+    close()
+  }
+})
+
+test('展示开关 markersEnabled 单项开：行内恢复相邻轮 / 思考标记', () => {
+  const { db, close } = openDb(join(tmp, 'c8.db'))
+  try {
+    ingestSession(db, buildThinkingMulti('session-MO', [
+      { user: '第一轮门轴位置', assistant: '第一轮门外半扇' },
+      { user: '第二轮环带结构', assistant: '第二轮内外两层' },
+    ]))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'list', {}, budget, { features: { ...DEFAULTS.features, markersEnabled: true } })
+    assert.ok(res.ok)
+    assert.match(res.text, /↓/)
+    assert.match(res.text, /思/)
+  } finally {
+    close()
+  }
+})
+
+test('展示开关 toolTraceLineEnabled 关：read 不挂本轮工具痕迹行', () => {
+  const { db, close } = openDb(join(tmp, 'c9.db'))
+  try {
+    ingestSession(db, buildToolSession('session-TL'))
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-TL' AND role='inbound'").get().entryId
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'read', { entry: entryId }, budget, { features: DEFAULTS.features })
+    assert.ok(res.ok)
+    assert.doesNotMatch(res.text, /本轮工具：/)
+  } finally {
+    close()
+  }
+})

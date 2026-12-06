@@ -1,0 +1,232 @@
+/**
+ * recall 单测：倒排召回、BM25 打分、门槛过滤、同义扩展、人称消权、排序。
+ */
+
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '../lib/core/db.js'
+import { parseSession } from '../lib/fish/ingest/parse.js'
+import { ingestSession } from '../lib/core/store/writer.js'
+import { search } from '../lib/core/recall/search.js'
+import { prepareQuery } from '../lib/core/recall/query.js'
+import { normalizeCwd } from '../lib/core/ingest/normalize.js'
+import { DEFAULTS } from '../lib/core/config.js'
+
+let tmp
+let db
+before(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'xinhai-recall-'))
+  const opened = openDb(join(tmp, 'frames.db'))
+  db = opened.db
+
+  const TS = 1733452800000
+  const line = (obj) => JSON.stringify(obj)
+
+  const sessionA = [
+    line({ type: 'session', id: 'session-A', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+    line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '帮我看下星图的环带结构' }] } }),
+    line({ type: 'assistant/message', seq: 3, time: TS + 2000, data: { turn: 1, message: { content: [{ type: 'text', text: '好的，环带分内外两层。' }] } } }),
+  ].join('\n')
+
+  const sessionB = [
+    line({ type: 'session', id: 'session-B', createdAt: TS + 5000, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS + 5000, data: { turn: 1 } }),
+    line({ type: 'user/message', seq: 2, time: TS + 6000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '今天中午吃饭了' }] } }),
+    line({ type: 'assistant/message', seq: 3, time: TS + 7000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了。' }] } } }),
+  ].join('\n')
+
+  const sessionC = [
+    line({ type: 'session', id: 'session-C', createdAt: TS + 10000, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS + 10000, data: { turn: 1 } }),
+    line({ type: 'user/message', seq: 2, time: TS + 11000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '我在重读《剑来》这本小说' }] } }),
+    line({ type: 'assistant/message', seq: 3, time: TS + 12000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了，剑来的事。' }] } } }),
+  ].join('\n')
+
+  const sessionD = [
+    line({ type: 'session', id: 'session-D', createdAt: TS + 20000, cwd: 'C:/y', agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', seq: 1, time: TS + 20000, data: { turn: 1 } }),
+    line({ type: 'user/message', seq: 2, time: TS + 21000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '量子灯塔的坐标记一下' }] } }),
+    line({ type: 'assistant/message', seq: 3, time: TS + 22000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了。' }] } } }),
+  ].join('\n')
+
+  ingestSession(db, parseSession(sessionA, { id: 'session-A' }))
+  ingestSession(db, parseSession(sessionB, { id: 'session-B' }))
+  ingestSession(db, parseSession(sessionC, { id: 'session-C' }))
+  ingestSession(db, parseSession(sessionD, { id: 'session-D' }))
+})
+
+after(() => {
+  db?.close()
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+test('实词命中：星图环带 命中会话 A 条目', () => {
+  const result = search(db, '星图环带')
+  assert.ok(result.hits.length > 0)
+  const first = result.hits[0]
+  assert.ok(first.textNorm.includes('星图'))
+  assert.equal(first.sessionId, 'session-A')
+  assert.ok(first.relevance > 0)
+})
+
+test('无关查询：返回空，不硬凑候选', () => {
+  const result = search(db, '紫晶螺旋欧米伽矩阵')
+  assert.equal(result.hits.length, 0)
+})
+
+test('同义扩展：午饭 经「吃饭」同义组命中会话 B', () => {
+  const result = search(db, '午饭')
+  assert.ok(result.hits.length > 0)
+  assert.ok(result.hits.some((h) => h.sessionId === 'session-B'))
+})
+
+test('人称消权：纯代词查询不产生实词候选', () => {
+  const result = search(db, '你')
+  assert.equal(result.hits.length, 0)
+})
+
+test('结果按分数降序排列', () => {
+  const result = search(db, '环带 吃饭')
+  const scores = result.hits.map((h) => h.score)
+  for (let i = 1; i < scores.length; i++) assert.ok(scores[i - 1] >= scores[i])
+})
+
+test('分量分列：返回 bm25 / trigram / tag / relevance 各列', () => {
+  const result = search(db, '星图')
+  const hit = result.hits[0]
+  for (const key of ['bm25', 'trigram', 'tag', 'relevance', 'score']) {
+    assert.ok(typeof hit[key] === 'number', `缺分量 ${key}`)
+  }
+})
+
+test('实体命中：书名号作品名命中条目给出 entityBoost', () => {
+  const result = search(db, '剑来')
+  const owned = result.hits.find((h) => h.textNorm.includes('剑来'))
+  assert.ok(owned, '应召回剑来相关条目')
+  assert.ok(owned.entityBoost > 0, '实体命中条目 entityBoost 应大于 0')
+})
+
+test('实体分量：未挂实体的条目 entityBoost 为 0', () => {
+  const result = search(db, '吃饭')
+  for (const h of result.hits) assert.equal(h.entityBoost, 0)
+})
+
+test('工作区隔离：cwd 过滤只回当前目录条目', () => {
+  const here = search(db, '量子灯塔', { cwd: normalizeCwd('C:/y') })
+  assert.ok(here.hits.some((h) => h.sessionId === 'session-D'), '应命中 y 工作区条目')
+  const other = search(db, '量子灯塔', { cwd: normalizeCwd('C:/x') })
+  assert.equal(other.hits.length, 0, 'x 工作区不应召回 y 的记忆')
+})
+
+test('跨工作区：不传 cwd 不硬过滤', () => {
+  const all = search(db, '量子灯塔')
+  assert.ok(all.hits.some((h) => h.sessionId === 'session-D'))
+})
+
+test('实词单字：非停用单字可召回，停用虚字仍不召回（A4 收窄）', () => {
+  const single = openDb(join(tmp, 'single.db'))
+  try {
+    const TS = 1733452800000
+    const line = (o) => JSON.stringify(o)
+    const sess = [
+      line({ type: 'session', id: 'session-E', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '那盏灯的光很亮' }] } }),
+      line({ type: 'assistant/message', seq: 3, time: TS + 2000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了。' }] } } }),
+    ].join('\n')
+    ingestSession(single.db, parseSession(sess, { id: 'session-E' }))
+
+    const hit = search(single.db, '灯')
+    assert.ok(hit.hits.length > 0, '实词单字「灯」应召回')
+
+    const stop = search(single.db, '的')
+    assert.equal(stop.hits.length, 0, '停用虚字「的」不召回')
+  } finally {
+    single.close()
+  }
+})
+
+test('旧时间戳强匹配：半年前条目不被年龄硬过滤，词面命中仍排前排', () => {
+  const aged = openDb(join(tmp, 'aged.db'))
+  try {
+    const NOW = 1733452800000
+    const HALF_YEAR = 180 * 24 * 3600 * 1000
+    const OLD = NOW - HALF_YEAR
+    const line = (o) => JSON.stringify(o)
+
+    const oldSess = [
+      line({ type: 'session', id: 'session-OLD', createdAt: OLD, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: OLD, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: OLD + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '反应堆冷却管路需要定期检查' }] } }),
+      line({ type: 'assistant/message', seq: 3, time: OLD + 2000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了。' }] } } }),
+    ].join('\n')
+
+    const newSess = [
+      line({ type: 'session', id: 'session-NEW', createdAt: NOW, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: NOW, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: NOW + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '灯塔旁的管路也该看看' }] } }),
+      line({ type: 'assistant/message', seq: 3, time: NOW + 2000, data: { turn: 1, message: { content: [{ type: 'text', text: '记下了。' }] } } }),
+    ].join('\n')
+
+    ingestSession(aged.db, parseSession(oldSess, { id: 'session-OLD' }))
+    ingestSession(aged.db, parseSession(newSess, { id: 'session-NEW' }))
+
+    const result = search(aged.db, '反应堆冷却管路')
+    const oldHit = result.hits.find((h) => h.sessionId === 'session-OLD')
+    assert.ok(oldHit, '半年前的强匹配条目不应被年龄硬过滤，应召回')
+    assert.ok(oldHit.ts < NOW - HALF_YEAR / 2, '夹具确实落到了半年前的旧时间戳')
+    assert.equal(result.hits[0].sessionId, 'session-OLD', '词面强匹配的旧条目排前排，不被年龄压死')
+  } finally {
+    aged.close()
+  }
+})
+
+test('查询切词：停用单字不进 contentTerms，实词单字保留', () => {
+  const q = prepareQuery('那盏灯的光很亮')
+  assert.ok(!q.contentTerms.includes('那'))
+  assert.ok(!q.contentTerms.includes('的'))
+  assert.ok(!q.contentTerms.includes('很'))
+  assert.ok(q.contentTerms.includes('灯'))
+  assert.ok(q.contentTerms.includes('光'))
+})
+
+test('打分分量全关：实体 / 回声分量置 0，身份权重平权为 1', () => {
+  // 先给 session-C 条目记一次复现，模拟被反复调取。
+  const entry = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-C'").get()
+  db.prepare('INSERT OR IGNORE INTO recalls(refType, refId, at) VALUES(?,?,?)')
+    .run('entry', entry.entryId, Date.now())
+
+  const result = search(db, '剑来', { features: DEFAULTS.features })
+  const owned = result.hits.find((h) => h.textNorm.includes('剑来'))
+  assert.ok(owned, '应召回剑来相关条目')
+  assert.equal(owned.entityBoost, 0, '实体分量关闭时 entityBoost 应为 0')
+  assert.equal(owned.recallBoost, 0, '回声分量关闭时 recallBoost 应为 0')
+  assert.equal(owned.identityBoost, 1, '身份权重关闭时应平权为 1')
+})
+
+test('归簇折叠关闭：相同正文条目不折叠，各自出现在命中集', () => {
+  const dup = openDb(join(tmp, 'cluster-off.db'))
+  try {
+    const TS = 1733452800000
+    const line = (o) => JSON.stringify(o)
+    const sess = [
+      line({ type: 'session', id: 'session-DUP', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '量子灯塔的坐标记一下' }] } }),
+      line({ type: 'user/message', seq: 3, time: TS + 1500, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '量子灯塔的坐标记一下' }] } }),
+    ].join('\n')
+    ingestSession(dup.db, parseSession(sess, { id: 'session-DUP' }))
+
+    const off = search(dup.db, '量子灯塔', { features: DEFAULTS.features })
+    assert.equal(off.hits.length, 2, '折叠关闭时两条相同正文都应出现')
+
+    const on = search(dup.db, '量子灯塔', { features: { ...DEFAULTS.features, clusterEnabled: true } })
+    assert.equal(on.hits.length, 1, '折叠开启时同簇只留代表一条')
+  } finally {
+    dup.close()
+  }
+})
