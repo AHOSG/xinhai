@@ -213,6 +213,32 @@ test('reasoning 原文：多段拼接保留，空壳带 text，无思考条目 t
   assert.equal(noThink.thinking.has, false)
 })
 
+test('entryId：缺 seq 时派生稳定后缀，不落 session:undefined，多条 entryId 唯一', () => {
+  const text = [
+    line({ type: 'session', id: 'session-noseq', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+    line({ type: 'turn/start', time: TS, data: { turn: 1 } }),
+    line({ type: 'user/message', time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '重复同一句' }] } }),
+    line({ type: 'user/message', time: TS + 2000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '重复同一句' }] } }),
+    line({ type: 'assistant/message', time: TS + 3000, data: { message: { content: [{ type: 'text', text: '回复一句' }] } } }),
+  ].join('\n')
+  const { frames } = parseSession(text, { id: 'session-noseq' })
+  const entries = frames[0].entries
+  assert.equal(entries.length, 3)
+  for (const e of entries) {
+    assert.ok(!String(e.entryId).includes('undefined'), `entryId 不应含 undefined: ${e.entryId}`)
+    assert.notEqual(e.seq, undefined)
+    assert.notEqual(e.seq, null)
+  }
+  const ids = entries.map((e) => e.entryId)
+  assert.equal(new Set(ids).size, ids.length, 'entryId 互不相同')
+  // 有正常 seq 的条目仍沿用原序号键。
+  const withSeq = parseSession([
+    line({ type: 'session', id: 'session-wseq', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+    line({ type: 'user/message', seq: 2, time: TS, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '有序号' }] } }),
+  ].join('\n'), { id: 'session-wseq' })
+  assert.equal(withSeq.frames[0].entries[0].entryId, 'session-wseq:2')
+})
+
 test('切词：停用功能字不进 token，实词单字与双字保留', () => {
   const toks = splitTerms('那盏灯的光很亮')
   assert.ok(!toks.includes('那'))

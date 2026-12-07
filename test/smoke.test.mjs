@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, name } from '../lib/fish/index.js'
+import { apply, name, featFingerprint } from '../lib/fish/index.js'
 import { openDb } from '../lib/core/db.js'
 import { DEFAULTS, resolveConfig, ALL_FEATURES_ON } from '../lib/core/config.js'
 
@@ -250,4 +250,12 @@ test('写库门：群聊（外人侧）调采集被拒；无上下文的后台�
   const bgOut = await def.execute({ action: 'collect' })
   assert.ok(bgOut.ok, '自动钩子后台回调不传上下文，按主人侧放行')
   app.close()
+})
+
+test('查询日志指纹：带版本号，打分分量按开关出 1/0；全关全 0、全开全 1', () => {
+  const off = featFingerprint(DEFAULTS.features)
+  assert.match(off, /^v\d+\.\d+\.\d+;/)
+  assert.match(off, /phrase=0,entity=0,ident=0,recall=0,cover=0/)
+  const on = featFingerprint(ALL_FEATURES_ON)
+  assert.match(on, /phrase=1,entity=1,ident=1,recall=1,cover=1/)
 })

@@ -73,7 +73,8 @@
         #   identityBoostEnabled: false # 身份类型差异化权重
         #   coverageDemoteEnabled: false # 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤）
         #   phraseBoostEnabled: false  # 整段子串命中加分分量（连续段整段包含，只抬序，不开召回）
-        #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）
+        #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）+ read model 时效注
+        #   evidenceTagEnabled: false    # find 弱证据标 [勉强对] + 覆盖率来路句（对上 x%）；与行内标记独立
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
         #   latencyLineEnabled: false    # 返回末尾本次耗时行
         #   thinkingReadEnabled: false   # read 按需展开调取本条思考原文（与 thinkingColdEnabled 独立；state 不摊开原文）
@@ -82,6 +83,10 @@
 
         # 归簇回填延迟（毫秒）：开库后延迟一次性触发，不挡首查；仅调谐用，非功能开关。
         # reclusterDelayMs: 1500
+
+        # 采集范围 cwd 前缀白名单；空数组 = 默认只采 fishRoot 目录树下会话，其他 workspace 私聊不入库。
+        # collect:
+        #   scope: []
 
         # 自动采集两路（独立于 features），默认全关；关闭时不挂监听、不起定时器。
         # autoCollect:

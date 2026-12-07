@@ -14,7 +14,7 @@ import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { runAction } from '../lib/core/recall/actions.js'
-import { scanCold, planGc, deleteEntries, diagInfo } from '../lib/core/recall/gc.js'
+import { scanCold, planGc, pruneCold, deleteEntries, diagInfo } from '../lib/core/recall/gc.js'
 import { recordRecall } from '../lib/core/recall/recall.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS, ALL_FEATURES_ON, resolveConfig } from '../lib/core/config.js'
@@ -274,4 +274,48 @@ test('planGc：session 单取；日期与大小条件交集；纯函数不改盘
   assert.deepEqual(byAge.candidates.map((r) => r.sessionId), ['s-old', 's-mid'])
   const bySize = planGc(rows, null, { maxBytesMb: 0.05 })
   assert.deepEqual(bySize.candidates.map((r) => r.sessionId), ['s-old'])
+})
+
+test('planGc：总量未超大小阈值候选为空、释放 0；交集档未超线同样不产生候选', () => {
+  const rows = [
+    { sessionId: 'old1', size: 10 * 1024, mtimeMs: Date.now() - 30 * DAY, entryCount: 0, frameCount: 0 },
+    { sessionId: 'fresh1', size: 10 * 1024, mtimeMs: Date.now(), entryCount: 0, frameCount: 0 },
+  ]
+  const under = planGc(rows, null, { maxBytesMb: 50 })
+  assert.deepEqual(under.candidates, [])
+  assert.equal(under.releasedBytes, 0)
+
+  // 交集：日期只留旧会话，旧集仍未超大小阈值 → 不整集进清理。
+  const inter = planGc(rows, null, { olderThanDays: 7, maxBytesMb: 50 })
+  assert.deepEqual(inter.candidates, [])
+  assert.equal(inter.releasedBytes, 0)
+})
+
+test('planGc：交集档超阈值时，只在日期集内从最旧往上剪', () => {
+  const rows = [
+    { sessionId: 'old-a', size: 40 * 1024, mtimeMs: Date.now() - 30 * DAY, entryCount: 0, frameCount: 0 },
+    { sessionId: 'old-b', size: 40 * 1024, mtimeMs: Date.now() - 20 * DAY, entryCount: 0, frameCount: 0 },
+    { sessionId: 'fresh', size: 40 * 1024, mtimeMs: Date.now(), entryCount: 0, frameCount: 0 },
+  ]
+  const res = planGc(rows, null, { olderThanDays: 7, maxBytesMb: 0.05 })
+  assert.deepEqual(res.candidates.map((r) => r.sessionId), ['old-a'])
+})
+
+test('P2-13：pruneCold 拒绝越界 sessionId（.. / 绝对路径），不删 cold 目录外内容', () => {
+  try {
+    makeCold('gc-a', 16 * 1024, Date.now() - 30 * DAY)
+    const outside = join(tmp, 'outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'keep.txt'), 'do-not-delete')
+
+    const res = pruneCold(coldDir, ['gc-a', '../outside', '/etc/xinhai/escape', '..\\win-escape'])
+    assert.deepEqual(res.removed, ['gc-a'])
+    assert.deepEqual(res.rejected, ['../outside', '/etc/xinhai/escape', '..\\win-escape'])
+    assert.equal(res.missing.length, 0)
+    assert.ok(existsSync(join(outside, 'keep.txt')), '目录外诱饵文件不得被删')
+    assert.ok(!existsSync(join(coldDir, 'gc-a')), '合法会话 cold 正常删')
+  } finally {
+    rmSync(coldDir, { recursive: true, force: true })
+    rmSync(join(tmp, 'outside'), { recursive: true, force: true })
+  }
 })

@@ -47,3 +47,14 @@ test('offset 超出范围：空批，remaining 为负兜底为 0', () => {
   assert.equal(plan.done, 99)
   assert.equal(plan.remaining, 0)
 })
+
+test('增量指纹：Map 口径按文件 size 比对，一致跳过、变化或未采重采', () => {
+  const list = [
+    { id: 'same', file: '/s/same', size: 100, mtimeMs: 0 },
+    { id: 'grown', file: '/s/grown', size: 200, mtimeMs: 0 },
+    { id: 'new', file: '/s/new', size: 50, mtimeMs: 0 },
+  ]
+  const known = new Map([['same', 100], ['grown', 120]])
+  const plan = planBatch(list, known, { batchSize: 5 })
+  assert.deepEqual(plan.list.map((f) => f.id), ['grown', 'new'])
+})

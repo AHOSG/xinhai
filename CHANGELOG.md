@@ -2,6 +2,33 @@
 
 0.x 阶段小步迭代；改动按「新增 / 修复 / 健壮性 / 测试」归类。阈值与权重出厂起步值不变，待真机样本分布攒够后再标定。
 
+## [0.5.1] — 2026-12-07
+
+0.4.4 / 0.5.0 代码审查 19 条分批修复（P0 受众门根因起六批收口），另含三元组入库预计算等性能小项与真机桥形态回放夹具；阈值与权重出厂起步值不变，全量 264 用例绿。
+
+- **场景判定接权威场次映射**：新增 `lib/fish/ingest/channels.js` 读 fish 落盘的 `channels.json`，建 `sessionId → scene` 映射（兼容 `{version,list}` 与顶层数组两种结构，`sessionId ?? id`、`scene` 归一，`qq-group-` / `qq-private-` key 前缀兜底；缺文件 / 坏 JSON / 字段不全静默回空表）。判定优先级：映射 ＞ 事件自带 `source.scene` ＞ 标题关键词兜底（默认「群聊」）＞ 旧桥前缀 / channel / agentPreset 约定 ＞ `private`。离线解析末尾按定稿场景回填 inbound 身份（群=heard，私=owner）。
+- **采集范围边界**：`collect.scope` 为 cwd 前缀白名单数组；枚举后逐份解首帧取 `session.cwd`，前缀树下保留、其他 workspace 排除，首帧读不到 cwd 保守排除。白名单为空时默认只采 `fishRoot` 目录树下会话；离线导入脚本同口径贯通。
+- **运行时上下文修正**：受众上下文改从 `exec.agent.session.header` 取会话 id / cwd / agentPreset / 标题，不再读 DSH 契约里不存在的 `exec.source`；有执行上下文但解析不出会话 id 时保守按外人侧收紧（无 sessionId 全隐藏），不默认主人侧放行；直调 / 测试无上下文仍按主人侧兼容放行。
+- **scene 进检索 WHERE 墙**：外人侧 `list` / `find` / `read` 在 SQL 层下推 `f.scene = 'group'`，私聊旧稿对群不可见（条目可见性仍由身份矩阵后滤）；`read` 相邻轮条目一并过身份可见性。
+- **修复 gc 大小阈值交集语义（P2-12）**：`planGc` 在 `maxBytesMb>0` 参与时，日期过滤后的候选总量未超阈值则候选置空、释放 0 字节；仅当超阈值才从最旧往上剪到线以下。此前未超阈值也把整份日期集当清理候选，与规格「两条件取交集、超阈值才按大小清」不符。纯日期档（不设大小阈值）行为不变。
+- **entryId 缺 seq 兜底（P1-7）**：`parseSession` 对缺 / 非整数 `seq` 的事件派生稳定后缀（事件行号 + 正文短哈希），`seq` 列落负向占位，避免 entryId 落成 `session:undefined` 撞主键、多条 NULL 互相归并；有正常序号的条目仍沿用原序号键。
+- **正文列存剥壳原话（P1-5）**：入库 `entries.text` 列改存桥接剥壳后的 body（此前剥壳结果只进 `textNorm`，`text` 列仍是带抬头 / 说话人前缀 / 结尾指令的原始信封，read 出口带出壳）；read 与 list/find 摘录同源一致。原始信封由 cold zstd 副本整份留存，库内不另设 rawText 列；存量旧条目需 refresh 重采后更新。
+- **已采会话增量比对重采（P1-6）**：`ingest_batches` 批次回写文件字节 size；手动采集与静止兜底扫描按 `sessionId → size` 指纹比对，未采或文件变大才重采，指纹一致跳过；写入层 seq 级归并幂等，重采不重复入库。`planBatch` 兼容旧 Set 与新 Map 两种已归档口径。
+- **find 受众 / 目录过滤下推（P2-8）**：外人侧身份白名单（仅 `heard`）与当前群会话约束、未归类（cwd 空）排除下推到召回 SQL，先过滤再分页；`total` 只数可见折叠条目，与当前页口径一致，`offset` 续跑不跳条、不虚高全集计数。动作面保留身份矩阵后滤作双保险。
+- **证据标注独立开关（P2-9）**：`[勉强对]` 弱证据标与 `对上 x%` 覆盖率来路句从 `markersEnabled` 拆出，改挂新开关 `evidenceTagEnabled`（出厂关）；行内小标记（思 / ↑ / ↓）与 read 时效注仍随 `markersEnabled`，命中结论 verdict 行不挂任何标注开关。面板展示组与配置模板同步补露该键。
+- **list 空态区分库空 / 被拦（P2-10）**：范围内有条目但当前身份 / 目录全不可见时，出口走「这一圈没有对你可见的记忆」中性口径，不附报总数的规模行、不泄露存在性；只有范围内真无条目才回「目录为空」。
+- **read / state 主人侧放行未归类条目（P2-11）**：主人侧显式传会话（session + 序号回退）时放开工作区等值墙，cwd 空的未归类条目可回读 / 查状态；外人侧仍受 cwd / scene 墙与身份矩阵拦住，未归类条目对群等同于不存在。
+- **补 terms / entities 的 entryId 索引（P3-14）**：`schema.js` 幂等补 `idx_terms_entry ON terms(entryId)`、`idx_entities_entry ON entities(entryId)`；旧库开库经 `initSchema` 自动补索引，未升 schema 版本。重采 / refresh 清派生按 entryId 走索引，不再回表全扫。
+- **批次计数区分新增 / 更新（P3-16）**：写入层插入前先按 entryId 查存在与否，真 INSERT 计入 `entries`、冲突 `ON CONFLICT DO UPDATE` 计入新返回字段 `updated`；此前用 `changes` 累加把更新也算成新增。批次返回回传 `size`（源会话文件字节，增量指纹口径，非库内写入字节）；`index.js` / `import-all.js` 汇总同步累加 `updated`。
+- **pruneCold 路径越界校验（P2-13）**：删除前对 sessionId 归一化，拒绝绝对路径与含 `..` 的越界段，归一后路径必须仍在 coldDir 前缀内；不合规输入进 `rejected` 清单，不删目录外内容。动作面出口附「拒绝越界路径」提示。
+- **倒排规模预期（P3-15，观察项）**：README 写明 CJK 实词单字 + 相邻双字滑窗全量入倒排的规模预期（词项行随条目近似线性增长）；万条级库先按实测跑检索性能基线，不在候选池 / 门槛 / 切词口径上提前收紧。后续评估方向（单字旁路、低频截断）挂钩性能基线任务，库量上来实测有压力再动。
+- **trigram 打分纯优化（性能项）**：查询侧三元组集合提到 `prepareQuery` 级缓存一次，打分循环复用，不再每条候选重算查询三元组；融合权重 `trigram=0` 时跳过该分量的正文三元组现算。行为不变，只省重复运算；正文三元组仍按候选现算，预存 / 延后精排留待基线复测后再议。
+- **三元组入库预计算（性能项）**：正文字符三元组从「每次查询现翻正文现算」挪到「入库时按 `textNorm` 算好存 `trigrams` 表」，查询批量读现成集合，不再每条候选现翻正文。集合与现算同源同口径，分数 / 门槛 / 排序不变，不筛候选、不误伤。新采集自动带；存量老条目由 `backfillTrigrams` 随开库延迟回填幂等补算，预存缺失时打分侧回退按正文现算兜底。重采覆盖 / 冲突更新时旧三元组随 terms / entities / sidecar 一起清重算。另起 `trigrams` 表（`term, entryId`，照 terms 结构），不复用 terms；代价是每条多存一份字符三元组，行量随正文长度增长。先收池到前几十条再精排的方案仍暂缓，留待万条基线复测后再议。
+- **查询日志归因指纹（性能项）**：成功查询的 `query_log.note` 记一行插件版本 + 本次参与打分的分量开关（phrase / entity / identity / recall / coverageDemote，1/0）；失败仍记错误信息。便于事后分清变慢是「库长了」还是「加了打分分量」，不检索正文、不带身份信息。
+- **场景识别约定文档补齐（P3-18）**：README 补「场景识别约定」小节，展开 channels.json 权威映射口径（两种结构 / `sessionId ?? id` / `qq-group:`·`qq-private:` key 前缀兜底 / 缺文件坏件非对象条目静默回空表）、`source.scene`、标题关键词兜底、旧桥前缀与 preset 约定、兜底 private，以及身份随定稿场景回填；出口字符对照注明两类标注分层闸——行内小标记挂 `markersEnabled`，弱证据 `[勉强对]` 与覆盖率来路句挂独立 `evidenceTagEnabled`，两者解耦，verdict 结论行不挂标注闸。
+- **真机桥形态回放夹具（P3-19）**：新增 `test/bridge-replay.test.mjs`，用匿名化事件骨架（`session-<hex>` + `standard` + 信封文本，不写真人名 / 群号 / 路径）回放现行桥形态，落库后断言 scene / identity 定稿并经真实受众门验可见性：映射判群 heard 可见、model 隐藏；标题兜底判群；兜底私形态 owner 外人侧不可见；正文壳「群聊」字样不参与场景判定。
+- **测试**：新增 `test/scene-identity.test.mjs`（映射优先 / 标题兜底 / 无信号私形态 / source.scene / 身份回填 / 优先级 / 映射两种结构与坏件兜底）、`test/collect-scope.test.mjs`（前缀内保留 / 外排除 / 读不到 cwd 排除 / 等值与目录边界 / 无白名单全枚举）；`test/audience-gate.test.mjs` 补同目录私聊帧对群外人不可见的 scene 墙用例；`test/config.test.mjs` 补 `collect.scope` 解析（默认空 / 去空去重 / 非数组回空）；`test/gc.test.mjs` 补大小未超阈值候选为空、交集档未超线不清理、交集超阈值只在日期集内剪旧的三条 planGc 用例；`test/ingest.test.mjs` 补缺 seq 条目 entryId 非 undefined 且唯一、有序号沿用原键；`test/writer.test.mjs` 补缺 seq 同文落库不撞主键、入库 text 列为剥壳原话；`test/actions.test.mjs` 补 read 出口只见剥壳原话；`test/collect.test.mjs` 补 Map 指纹一致跳过 / 变化重采；`test/auto.test.mjs` 补已采但文件变大的静止会话重采；`test/audience-gate.test.mjs` 补 P2-8 外人侧 find 分页 total 只数可见 heard、offset 续跑不跳条，P2-10 有条目但全被拦住时走中性文案且不报总数，P2-11 主人侧显式会话回读未归类条目、外人侧仍拦；`test/actions.test.mjs` 补 P2-9 证据标注随 `evidenceTagEnabled` 闸、与 `markersEnabled` 解耦，verdict 结论行不挂标注开关；`test/writer.test.mjs` 补 P3-16 重采更新不计新增、updated 计数与 size 回传，P3-14 两索引存在；`test/gc.test.mjs` 补 P2-13 越界 sessionId（`..` / 绝对路径）进 rejected、目录外诱饵文件不被删；`test/recall.test.mjs` 补 trigram 查询级缓存与逐字现算一致、`fusion.trigram=0` 时分量回 0、预存缺失回退现算且分量与读预存一致；`test/writer.test.mjs` 补三元组入库预存集合与现算一致、重采覆盖旧三元组随派生清理不残留、存量回填幂等二次不重复；`test/smoke.test.mjs` 补日志指纹带版本号且打分分量按开关出 1/0；`test/bridge-replay.test.mjs` 补真机桥形态落库后受众门回放四条（映射判群 heard 露 model 藏 / 标题兜底判群 / 兜底私形态外人侧不可见 / 正文壳字样不参与场景判定）。全量 264 用例绿。
+
 ## [0.5.0] — 2026-12-07
 
 - **本地配置面板（路线 B：自带回环 web 服务）**：后端挂两条本机回环路由——`GET /api/dsh-fish-xinhai/state` 只读整份快照、`POST /api/dsh-fish-xinhai/settings` 写一个白名单路径（`value=null` 删除覆盖、回落部署默认）。前端设置卡分两层：日常档（20 个功能开关 + 预算 / 摘录 / 衰减 / 日常阈值 + 本机词表）与进阶档折叠区（融合 / 身份 / BM25 / 压线带权重，挂警示「不知道自己在调什么就别动」）。只读快照给条目 / 帧 / 会话 / 实体 / 冷存计数、路径存在性、已注册工具与降级原因，不带原文 / 昵称 / userId / 会话 id。面板覆盖层落 `$DSH_HOME/state/dsh-fish-xinhai/settings.json`，稀疏叠加在 `cordis.patch.yml` 部署配置之上；写入后重算生效配置、刷新预算、先卸后重挂工具与自动钩子。焊死项（受众门身份矩阵、cwd 精确等值墙、写库门判定、脱敏口径、出厂默认全关）不进白名单，面板写不进来。宿主无 `webServer` 服务时静默降级、不挂路由。`package.json` 经 `./client` 导出前端 bundle、`dsh.client` 声明 web 客户端（立即加载，locale 注入）。

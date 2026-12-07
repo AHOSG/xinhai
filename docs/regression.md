@@ -16,33 +16,36 @@
 
 ## 模块覆盖（对应单测）
 
-- `smoke`：入口挂载、建表、库缺失静默降级、resolveConfig 阈值与 features 开关合并（默认全关 / 覆盖归一 / xinhai 包裹）、collect 管理动作并入 her_xinhai 跑通且独立写库工具不注册、effect 关停注册走工厂形式（装载后句柄保持打开，停用才关库）、动作返回末尾挂耗时行、默认全关时不注册检索工具、入口单项只开检索、耗时行开关关时出口不显耗时 / 单项开挂耗时行（13）
-- `ingest`：zstd 多帧解析、行→帧映射、身份/场景判定、回执壳判注入、userId 预留取值、reasoning 原文保留（多段拼接 / 空壳带原文 / 无思考留空）、切词停用功能字不入 token 而实词单字与双字保留（10）
-- `writer`：归一落库、派生量、批次写隔离、幂等去重、半成品作废、帧级 toolRefs/injections、清库重建、schema 版本校验、VACUUM 收缩、脏库重入清凭据列、思考-only 空壳保留并单独计数、userId 落库透传、thinkingRef 指针落库且 reasoning 原文不进正文列与倒排、v2→v3 迁移补列、实体 person 泛称 / 编号 / 残片收窄、桥接信封剥图注 / 预算行 / 场景括号与双结尾指令壳只留原话、私聊信封兜底剥抬头与结尾指令、think 闭合标签剥除留原话、会话凭证行与回群协议条款块剥除（凭据不落正文）、工具回显壳行按强特征组合剥离（耗时回执 / 工具名·动作 / JSON 片段 / 结果回执 / 用量 / 孤立时间戳），混排保留原话、归簇键与存量回填（同会话同哈希同簇 / 跨会话分簇 / 思考壳不挂簇 / recluster 幂等补键）、功能开关闸：全关时短应答保留 / 实体不入库 / 簇键留空 / 帧级工具痕迹落空数组，实体 / 短应答剔除 / 归簇 / 工具痕迹单项开各自生效（32）
-- `recall`：实词命中、同义扩展、人称消权、降序、分量分列、实体命中加权、工作区 cwd 隔离、实词单字放行、旧时间戳强匹配不被年龄硬过滤、查询停用单字不进 contentTerms、打分分量全关时实体 / 回声置 0 且身份平权为 1、归簇折叠关闭时相同正文不合并、身份权重覆盖透传改写 owner boost、融合权重覆盖透传检索正常、分量归一 0–1 区间（18）
-- `actions`：list / find / read / state 四动作面、预算截断与窗口记账、list offset 翻页、库规模回显（空 / 有命中均挂行）、state 无 entry 回总览、规模行附隔壁归档条数（只按工作区 cwd 墙计，同目录被 session/日期收窄的不算隔壁；隔壁总数双列正文与壳，壳不混进正文；不展开内容，跨区为 0 不显示）、find 摘录取本条正文不串帧首句、read/state 支持 seq+session 回退、read 默认只出本条且 `around:1` 跨帧取前后各一轮整轮正文并标轮边界、list 摘录取本条正文不串帧首句、list/find 行挂相邻轮上下文标记（↑ 上一轮 / ↓ 下一轮）、思考块标记（思）与同轮多条标记（轮×N，同帧正文总条数）、同簇折叠（完全重复只显代表一条，标同簇×N）、read 每轮块尾挂本轮工具痕迹行（按工具名聚合次数 / 出错 / 结果字数，无痕迹不输出，不带入参与结果全文）、展示开关闸：行内标记关时不显 ↑↓ / 思 / 轮× / 同簇×、工具痕迹行关时不显本轮工具，标记单项开恢复；read/state 跨工作区目录读不到隔壁归档；gc/diag 主人侧动作经 adminBlock 拦外人；find 命中分布结论（首条低覆盖前置没对上大半 / 单条无旁证 / 首条突出 / 多条接近）、压线条目挂 `[勉强对]`、位次并进条目括号 `(entryId · #k)`、低覆盖条目挂覆盖率来路句 `对上 x%[，靠扩展词对上]`（只标注不过滤）、覆盖率软降权（开关开时低覆盖条目乘折扣下沉，只压序不踢池不进门槛）、尾行三数「命中 M；候选 K」（未列全才补显出 N）、余条计数并附下一偏移 offset、零命中只留候选数、usage-report 主人侧出脱敏报文外人侧被 adminBlock 拦（44）
-- `gc`：冷存候选计划（session 单取 / olderThan 日期 / maxBytesMb 大小取交集）、dry-run 不删文件与库行、真删冷存保留库条目并挂旧条目提醒、withEntries 显式级联删 entries→terms/entities/sidecar/recalls→frames/ingest_batches 且其他会话不动、vacuum 可选、无候选兜底、diag 路径 / 库规模 / 开关逐行 / 降级原因字段齐全且不泄 userId、diagInfo 库不可读计数回 0 与 Node 版本降级、autoCollect.gc 默认全关与覆盖归一（11）
+- `smoke`：入口挂载、建表、库缺失静默降级、resolveConfig 阈值与 features 开关合并（默认全关 / 覆盖归一 / xinhai 包裹）、collect 管理动作并入 her_xinhai 跑通且独立写库工具不注册、effect 关停注册走工厂形式（装载后句柄保持打开，停用才关库）、动作返回末尾挂耗时行、默认全关时不注册检索工具、入口单项只开检索、耗时行开关关时出口不显耗时 / 单项开挂耗时行；查询日志指纹带版本号、打分分量按开关出 1/0（14）
+- `ingest`：zstd 多帧解析、行→帧映射、身份/场景判定、回执壳判注入、userId 预留取值、reasoning 原文保留（多段拼接 / 空壳带原文 / 无思考留空）、切词停用功能字不入 token 而实词单字与双字保留、缺 seq 事件派生稳定 entryId 后缀（11）
+- `writer`：归一落库、派生量、批次写隔离、幂等去重、半成品作废、帧级 toolRefs/injections、清库重建、schema 版本校验、VACUUM 收缩、脏库重入清凭据列、思考-only 空壳保留并单独计数、userId 落库透传、thinkingRef 指针落库且 reasoning 原文不进正文列与倒排、v2→v3 迁移补列、实体 person 泛称 / 编号 / 残片收窄、桥接信封剥图注 / 预算行 / 场景括号与双结尾指令壳只留原话、私聊信封兜底剥抬头与结尾指令、think 闭合标签剥除留原话、会话凭证行与回群协议条款块剥除（凭据不落正文）、工具回显壳行按强特征组合剥离（耗时回执 / 工具名·动作 / JSON 片段 / 结果回执 / 用量 / 孤立时间戳），混排保留原话、归簇键与存量回填（同会话同哈希同簇 / 跨会话分簇 / 思考壳不挂簇 / recluster 幂等补键）、功能开关闸：全关时短应答保留 / 实体不入库 / 簇键留空 / 帧级工具痕迹落空数组，实体 / 短应答剔除 / 归簇 / 工具痕迹单项开各自生效；缺 seq 同文落库不撞主键；入库 text 列为剥壳原话；重采区分新增 / 更新（冲突 UPDATE 不计新增、updated 单列计数、size 回传源文件字节），terms/entities 的 entryId 索引存在；三元组入库预存集合与正文现算一致、重采覆盖旧三元组随派生清理不残留、存量回填幂等二次不重复（38）
+- `recall`：实词命中、同义扩展、人称消权、降序、分量分列、实体命中加权、工作区 cwd 隔离、实词单字放行、旧时间戳强匹配不被年龄硬过滤、查询停用单字不进 contentTerms、打分分量全关时实体 / 回声置 0 且身份平权为 1、归簇折叠关闭时相同正文不合并、身份权重覆盖透传改写 owner boost、融合权重覆盖透传检索正常、分量归一 0–1 区间；trigram 查询级缓存与现算一致、权重为 0 时分量跳过回 0、预存缺失回退按正文现算且分量与读预存一致（21）
+- `actions`：list / find / read / state 四动作面、预算截断与窗口记账、list offset 翻页、库规模回显（空 / 有命中均挂行）、state 无 entry 回总览、规模行附隔壁归档条数（只按工作区 cwd 墙计，同目录被 session/日期收窄的不算隔壁；隔壁总数双列正文与壳，壳不混进正文；不展开内容，跨区为 0 不显示）、find 摘录取本条正文不串帧首句、read/state 支持 seq+session 回退、read 默认只出本条且 `around:1` 跨帧取前后各一轮整轮正文并标轮边界、list 摘录取本条正文不串帧首句、list/find 行挂相邻轮上下文标记（↑ 上一轮 / ↓ 下一轮）、思考块标记（思）与同轮多条标记（轮×N，同帧正文总条数）、同簇折叠（完全重复只显代表一条，标同簇×N）、read 每轮块尾挂本轮工具痕迹行（按工具名聚合次数 / 出错 / 结果字数，无痕迹不输出，不带入参与结果全文）、展示开关闸：行内标记关时不显 ↑↓ / 思 / 轮× / 同簇×、工具痕迹行关时不显本轮工具，标记单项开恢复；read/state 跨工作区目录读不到隔壁归档；gc/diag 主人侧动作经 adminBlock 拦外人；find 命中分布结论（首条低覆盖前置没对上大半 / 单条无旁证 / 首条突出 / 多条接近）、压线条目挂 `[勉强对]`、位次并进条目括号 `(entryId · #k)`、低覆盖条目挂覆盖率来路句 `对上 x%[，靠扩展词对上]`（只标注不过滤）、覆盖率软降权（开关开时低覆盖条目乘折扣下沉，只压序不踢池不进门槛）、尾行三数「命中 M；候选 K」（未列全才补显出 N）、余条计数并附下一偏移 offset、零命中只留候选数、usage-report 主人侧出脱敏报文外人侧被 adminBlock 拦；read 出口只见剥壳原话不带信封壳；弱证据标 / 覆盖率来路句走独立开关 `evidenceTagEnabled`、与行内小标记 `markersEnabled` 解耦，verdict 结论行不挂标注开关（46）
+- `gc`：冷存候选计划（session 单取 / olderThan 日期 / maxBytesMb 大小取交集；大小未超阈值候选为空、释放 0，超阈值才在日期集内从最旧往上剪）、dry-run 不删文件与库行、真删冷存保留库条目并挂旧条目提醒、withEntries 显式级联删 entries→terms/entities/sidecar/recalls→frames/ingest_batches 且其他会话不动、vacuum 可选、无候选兜底、diag 路径 / 库规模 / 开关逐行 / 降级原因字段齐全且不泄 userId、diagInfo 库不可读计数回 0 与 Node 版本降级、autoCollect.gc 默认全关与覆盖归一；pruneCold 拒绝越界 sessionId（`..` / 绝对路径进 rejected）、目录外诱饵不被删（14）
 - `meta`：committed 后 meta 回写口径与全表聚合一致、meta 命中不跑全表聚合（探针计数）、meta 数值非数 / 失效回退聚合、meta 表缺失回退聚合（4）
 - `recluster-defer`：apply 同步返回时 NULL 行未回填、定时器跑完补键；立即 dispose 后定时器被清、NULL 行保持无游离回填（2）
 - `withdraw`：撤回标记字段命中写碑且不进倒排、检索滤掉；deleted/withdrawn/removed/revoked 各字段识别；无标记行为不变全部 tombstone=0（3）
 - `replace`：跨 seq 区间替换旧条目打墓碑清派生、区间外不动；同 seq 改稿归并一行且旧词项不残留；区间内找不到旧条目的 seq 跳过不补幽灵行（3）
-- `audience-gate`：场景二分类、身份可见矩阵、条目可见性、前置门拒由、外人侧 list/read 过滤、allWorkspaces 跨区拒、未归类条目日常隐藏、orphans/reassign 外人侧拒、gc/diag 外人侧拒主人侧放行（7）
+- `audience-gate`：场景二分类、身份可见矩阵、条目可见性、前置门拒由、外人侧 list/read 过滤、allWorkspaces 跨区拒、未归类条目日常隐藏、orphans/reassign 外人侧拒、gc/diag 外人侧拒主人侧放行、同目录私聊帧对群外人不可见的 scene 墙（list/find 双保险）、find 身份白名单与当前群会话下推 SQL 后分页 total 只数可见条目且 offset 续跑不跳条、list 有条目但全被拦住走中性空态且不报总数、read/state 主人侧显式会话放行未归类条目而外人侧仍拦（11）
 - `audience`：身份档位枚举与归一、heard 当前群匹配、跨群 heard 不混（4）
+- `scene-identity`：映射优先于标题 / source.scene / 旧前缀、标题关键词兜底、无信号私形态判 private、source.scene 回填会话场景、身份随定稿场景回填 heard、判定优先级链、channels.json 两种结构与 key 前缀兜底、缺文件 / 坏 JSON / 非对象条目静默回空表（8）
+- `bridge-replay`：真机桥形态匿名骨架（`session-<hex>` + `standard` + 信封文本）落库后走真实受众门回放——映射判群 inbound=heard / outbound=model，同群外人只见 heard 不见 model；标题兜底判群 heard 可见；兜底私形态 inbound=owner，外人侧看不到；正文壳「群聊」字样不参与场景判定（4）
+- `collect-scope`：白名单前缀树下保留、其他 workspace 排除、首帧读不到 cwd 保守排除、前缀等值与目录边界（父目录匹配 / 平级不误纳）、无白名单不做 cwd 过滤全枚举（3）
 - `context-cost`：工具 schema 与 list/find/read/state/gc/diag 出口字符上限（2）
 - `journal`：复现回声窗口计数、查询日志落库（3）
 - `usage`：匿名 visitor id 首启生成且稳定、骨架记账不含原句 / 正文 / entryId、同窗轨迹 round 递增、read 回挂最近 find 位次且不落 entryId、报文聚合轨迹与库画像且剥离原句 / 会话 / 路径、词项默认不带仅 exportTerms 开才附、报文头部 privacy 说明（7）
 - `benchmark`：cases 归一兼容裸数组与 `{cases:[]}` 包裹并滤缺查询 / 缺匹配键非法条、多档 Recall@1/3/5 与位次分布（top1–5 / after5 / miss）、报文剥查询句 / 备注 / 正例键只留序号位次与聚合、报文头部 privacy 说明（3）
-- `collect`：分批编排 planBatch——默认跳过已 committed 会话、offset/batchSize 切片续跑、单补 session 不过滤、refresh 强制重扫、offset 越界空批兜底（5）
+- `collect`：分批编排 planBatch——默认跳过已 committed 会话、offset/batchSize 切片续跑、单补 session 不过滤、refresh 强制重扫、offset 越界空批兜底；Map 指纹口径 size 一致跳过 / 变化重采（6）
 - `thinking`：reasoning 原文落 `cold/<session>/reasoning.jsonl`——条目对齐、无思考返回 null 不写文件、重写覆盖不残留旧条目（4）
 - `thinking-read`：N15 调取出口——调取开关关带参不回原文；开关开 + `thinking:true` 按 entryId 回捞本条；不带参只给字数提示；冷存缺失 / jsonl 找不到条目中性回退不抛栈；外人侧受众门拦取不到；thinking 独立额度截断且不占正文池；entryId 定位不带出同会话另一条；state 开关开 / 关提示差异且不摊原文（8）
-- `auto`：分源开关默认全关、字符串 true 归一、双关零监听、压缩落定 end 无 error 触发 / 带 error 与非 end 不触发、busy 并发重投只采一次、静止轮询跳过 known 与新近、dispose 后事件与 tick 均不再触发（7）
+- `auto`：分源开关默认全关、字符串 true 归一、双关零监听、压缩落定 end 无 error 触发 / 带 error 与非 end 不触发、busy 并发重投只采一次、静止轮询跳过 known 与新近、增量指纹下已采但文件变大的静止会话重采、dispose 后事件与 tick 均不再触发（8）
 - `regression`：上表 6 条硬性质（6）
-- `config`：日常档条数 / 摘录 / 翻轮 / 放宽系数缺省回退 DEFAULTS、合法覆盖生效、非法回落与越界钳制、resultLimitMax 小于 resultLimit 被抬升、aroundMax 小于 aroundMin 纠正、xinhai 包裹层同样解析（6）
+- `config`：日常档条数 / 摘录 / 翻轮 / 放宽系数缺省回退 DEFAULTS、合法覆盖生效、非法回落与越界钳制、resultLimitMax 小于 resultLimit 被抬升、aroundMax 小于 aroundMin 纠正、xinhai 包裹层同样解析、collect.scope 默认空数组 / 去空去重 / 非数组回空（7）
 - `custom-vocab`：追加停用单字不进入库词频与查询实词、双字词组保留；追加同义组经查询扩展；配置解析只收单字、同义组至少两词并去空去重；缺省 custom 为空表（4）
 - `panel`：白名单放行日常 / 进阶档可写字段、焊死项（自动采集段 / 路径 / 注入句柄 / 回填延迟）与未知键拒收；两层深拼覆盖不丢未覆盖段且不改入参；回环主机校验放行 localhost / 127.0.0.1 / [::1] 与带端口、拒收跨源主机；FileStore 串行读写、null 删键回落；只读快照给计数 / 路径布尔 / 生效与默认值且序列化不含 userId / 昵称 / sessionId / 正文；前端会写路径逐条交叉对齐白名单（6）
 - `client`：IIFE 注册 id 为包名、factory 为函数；factory 产物注入 slots/locale、返回 apply 与测试面组件、端点路径对齐后端；zh/en 字典键集合一致且非空（3）
 
-合计 226 用例，全绿。
+合计 264 用例，全绿。
 
 ## 代码分层（中立内核 + fish 适配）
 
@@ -66,6 +69,7 @@
 - 身份分档（B2）：owner / heard / model / auto / plugin / unknown 打分加权；离线不绑人、不按昵称合并（D12）。
 - 场景标记：scene=group/private/channel 落帧；撤回条目墓碑自过滤。
 - 工作区隔离（B4-cwd）：条目按 `frames.cwd` 归目录；检索默认只回当前会话所在工作区，`cwd` 可显式指定，`allWorkspaces=true` 才跨区；路径键入库 / 查询同口径归一。取不到 cwd（离线 / 降级）时退化为不过滤。
+- 采集范围边界：枚举后逐份解首帧取 `session.cwd`，默认只采 `fishRoot` 目录树下会话；`collect.scope` 给前缀白名单时按它过滤，读不到 cwd 保守排除，其他 workspace 私聊不进冷存 / 帧库。
 - 会话粒度：条目带 sessionId，检索可按 `session` 精确过滤；默认跨会话、同工作区内混查。
 - 工具凭据：工具调用不存全文，只留工具名 / 出错 / 结果字数；密钥外形工具名被剔除。
 - 边界（D1c）：候选只查心海帧库，不改本体 recall、不回写他方库；入库幂等去重。
@@ -113,14 +117,15 @@
 - clusterId 聚类（O-7，口径①已落地）：同会话正文 `textHash` 完全相同归一簇，簇键 `c_<sessionId>:<textHash>`；落库时写入条目 `clusterId`，旧库由 `recluster()` 启动 / 自愈重开后幂等补 NULL 行。检索出口（find / list）同簇只保留最高分 / 最新代表一条，代表挂 `同簇×N`（N=本次命中集内同簇条数），其余重复不再占行；思考空壳不参与归簇。近重复（不同措辞复述，Jaccard 高相似）依赖相似度阈值，样本不足、暂缓标定，留待条目分布攒够后再接；当前只归完全相同。
 - read 工具痕迹行：`read` 展开的每个帧块正文末尾挂一行「本轮工具：工具名（成功/出错，结果 N 字）」，按工具名聚合次数与出错标记；痕迹只在帧级 `toolRefs`，仍不带入参与结果全文、不进倒排。本轮没调工具的帧不挂该行；行走 read 预算计费，预算不足跳过。
 - 功能开关化（默认全关，由主人选择）：入口（检索 / 采集）、入库管线（思考冷存 / 工具痕迹 / 实体 / 归簇 / 短应答剔除 / 桥接剥壳）、召回打分（实体命中 / 复现回声 / 身份权重）拆成 `config.features` 下独立布尔，出厂默认全部 false，插件与装配者不替主人决定；关闭时入口不注册、管线步骤跳过、打分分量不叠加。内核函数 features 缺省视为全开（兼容直调 / 离线脚本），运行时由适配层传入默认全关的 features。自动采集两路仍走独立 `autoCollect` 段。开关只影响之后新采集与查询当下，存量已落库不变，回退需 refresh 重采。
-- D 档展示出口开关（同口径默认全关）：行内小标记 `markersEnabled`、read 工具痕迹行 `toolTraceLineEnabled`、末尾耗时行 `latencyLineEnabled`、思考原文调取口 `thinkingReadEnabled` 拆成独立布尔；关闭时对应提示 / 行不拼进返回文本，正文与库不变，查询当下即时生效。`markersEnabled` 开时，read 的 model 时效注同段（一轮）只挂第一条 model，后续不重复拼注。工具描述文案随开关条件拼接，关掉的展示项不再提示。耗时仍记进 query_log，只是出口不显。
+- D 档展示出口开关（同口径默认全关）：行内小标记 `markersEnabled`、find 证据标注 `evidenceTagEnabled`（弱证据标 `[勉强对]` + 覆盖率来路句，与行内标记独立，verdict 结论行不挂此闸）、read 工具痕迹行 `toolTraceLineEnabled`、末尾耗时行 `latencyLineEnabled`、思考原文调取口 `thinkingReadEnabled` 拆成独立布尔；关闭时对应提示 / 行不拼进返回文本，正文与库不变，查询当下即时生效。`markersEnabled` 开时，read 的 model 时效注同段（一轮）只挂第一条 model，后续不重复拼注。工具描述文案随开关条件拼接，关掉的展示项不再提示。耗时仍记进 query_log，只是出口不显。
 - 库统计缓存（X4）：`libraryStats` 的 N / avgLen 落 `meta` 表（key/value：`entry_count` / `avg_chars`），检索优先读缓存；缺表 / 缺键 / 非有限正数 / `<1` 回退全表聚合，原聚合函数保留兜底。批次 committed 后重算覆盖写 meta，回写失败不阻断 committed；`gc` 连带删条目后同样刷新。idf 的 df 仍按查询词查 terms，不经缓存。
 - 归簇回填延迟化（N3）：开库 / 句柄重开路径不再同步跑 `recluster` 全量回填；改装载后延迟一次性触发（默认 1500ms，可由 `reclusterDelayMs` 覆盖），不挡第一次查询，失败仍 catch 不阻断检索。回填定时器随 dispose 一起 clear，不留游离定时器 / Promise。
 - 撤回墓碑识别位（X6-1）：parser 预留识别口——字段候选 `deleted/recalled/withdrawn/removed/revoked` 为真，或事件 type 命中撤回 / 删除类，条目写 `tombstone=1`；墓碑条目不进 terms / entities 倒排，list/find/read 按既有 `tombstone=0` 自过滤。当前 v4 流水不带这些信号，分支空转、不改现有行为；不新增实时撤回事件订阅（宿主没推撤回源）。
 - replace 旧稿残留清理（X6-3）：`surfaceOp={op:'replace',startSeq,endSeq}` 按闭端点展开被替换 seq 集合随帧带出；writer 落库时同 `(sessionId, seq)` 先清旧派生（terms / entities / sidecar）再写新稿，entryId 不同的残留旧行删除；区间内在库旧条目清派生并打墓碑，找不到旧条目的 seq 跳过、不补幽灵行、不波及其他会话。append 路径不变。真机口径：27 份 v4 流水里 replace 357 条，345 条单 seq（多为 system/tool 非正文事件），12 条大区间为压缩检查点；区间端点含闭端点，`sourceEventSeqs` 与单 seq 区间一致，大区间以 seq 范围为准。
+- README 场景识别约定与出口标注分层（P3-18）：补「场景识别约定」小节，展开 channels.json 权威映射口径（两种结构 / `sessionId ?? id` / `qq-group:`·`qq-private:` key 前缀兜底 / 缺文件坏件非对象条目静默回空表）、`source.scene`、标题关键词兜底、旧桥前缀与 preset 约定、兜底 private，以及身份随定稿场景回填；出口字符对照注明两类标注分层闸——行内小标记挂 `markersEnabled`，弱证据 `[勉强对]` 与覆盖率来路句挂独立 `evidenceTagEnabled`，两者解耦，verdict 结论行不挂标注闸。
 
 **缺口（未做硬隔离）**
-- B4 群/私受众门（已落地，`audienceGateEnabled` 独立开关）：`audience.js` 场景二分类——group 判外人侧，私聊 / 频道 / 判不出 / 缺字段兜底主人侧；主人侧六档身份全可见，外人侧仅 heard 且只限当前群会话（owner / model / auto / plugin / unknown 隐藏，model 保守不放开）。检索门：外人侧拒跨工作区、缺群目录拦截；主人侧未跨区缺目录拦截防串区。写库门：外人侧拒采集（后台自动钩子不传 audience，按主人侧放行）；gc / diag 等管理动作外人侧拦截。直调 / 未传 audience 按主人侧兼容不过滤。残留边界：只分群 / 私两侧，不做细粒度认人。
+- B4 群/私受众门（已落地，`audienceGateEnabled` 独立开关）：`audience.js` 场景二分类——group 判外人侧，私聊 / 频道 / 判不出兜底主人侧；主人侧六档身份全可见，外人侧仅 heard 且只限当前群会话（owner / model / auto / plugin / unknown 隐藏，model 保守不放开）。场景判定优先级：fish 落盘 `channels.json` 会话映射（权威）＞ 事件 `source.scene` ＞ 标题关键词兜底 ＞ 旧桥前缀 / channel / agentPreset 约定 ＞ private；映射缺件静默走兜底。检索门：外人侧在 SQL 层下推 `f.scene='group'`，私聊旧稿对群不可见，另拒跨工作区、缺群目录拦截；主人侧未跨区缺目录拦截防串区。运行时上下文取 `agent.session.header`；有上下文但解析不出会话 id 保守按外人侧收紧（无 sessionId 全隐藏）；直调 / 未传 audience 按主人侧兼容不过滤。写库门：外人侧拒采集（后台自动钩子不传 audience，按主人侧放行）；gc / diag 等管理动作外人侧拦截。残留边界：只分群 / 私两侧，不做细粒度认人。
 - 身份不合并：heard 多条来源不挂到同一人；改口 / 删除只按条目墓碑，没有跨条目传播。
 - 正文敏感内容未做脱敏（仅挡工具名外形）；本地单用户旁路，首版不设多用户访问权限。
 

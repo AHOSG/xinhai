@@ -13,7 +13,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 
 ## 版本更新
 
-当前 **0.5.0**（2026-12-07）：新增本地配置面板（自带回环 web 服务 + 浏览器设置卡，日常档 / 进阶折叠区 / 只读库状态快照）；日常档旋钮转可配、本机追加词表贯通两侧、整段子串命中分量。此前 0.4.x 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取、离线存量一次性导入脚本与出口分级收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前 **0.5.1**（2026-12-07）：代码审查 19 条分批收口——场景判定接 channels 权威映射、采集范围边界、受众门检索墙与分页对齐、证据标注独立开关、路径越界校验、索引补全、批次计数拆分等；三元组入库预计算；真机桥形态回放夹具。此前 0.5.0 含本地配置面板（回环 web 服务 + 设置卡）、日常档旋钮可配、本机词表两侧贯通、整段子串命中分量；0.4.x 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取、离线存量一次性导入脚本与出口分级收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 边界（锁定）
 
@@ -39,7 +39,7 @@ lib/
   core/                          中立内核（与宿主无关，可独立复用）
     config.js                    起步阈值常量 + resolveConfig 覆盖合并（预算 / 衰减 / 相关度 / features 开关）
     db.js                        node:sqlite 连接、schema 版本校验、清库重建 / VACUUM 入口（按需加载 sqlite）
-    schema.js                    帧库 DDL（frames / entries / sidecar / entities / terms / recalls / query_log / ingest_batches / meta）
+    schema.js                    帧库 DDL（frames / entries / sidecar / entities / terms / trigrams / recalls / query_log / ingest_batches / meta）
     meta.js                      库统计缓存（N / avgLen）：读缓存、失效回退全表聚合、committed 后回写（X4）
     ingest/                      通用归一清洗、切词、实体、日期 / 哈希等纯函数
       normalize.js               入库前通用归一清洗与派生量（渠道标签 / 旧桥包裹 / 路径 / 引用块、首句 / 长度桶）
@@ -63,7 +63,7 @@ lib/
       budget.js                  动作额度与时间窗口记账、剩余额度核算（thinking 独立分账）
       thinking-cold.js           reasoning 冷存读取：按 entryId（回退 sessionId+seq）回查单条，只读不回写
       excerpt.js                 出口摘录卫生（短标签 / 路径占位 / 控制字剥除、空白折叠、按预算截断）
-      log.js                     查询日志记录（query / action / 命中数 / 耗时 / note）
+      log.js                     查询日志记录（query / action / 命中数 / 耗时 / note；note 成功记版本+打分分量指纹，失败记原因）
   fish/                          fish（dsh/cordis）适配层：把宿主契约与流水格式翻译成内核中立模型
     index.js                    插件契约 apply(ctx)；her_xinhai 工具注册与 execute 分发；受众上下文解析；降级兜底
     config.js                   fish 数据目录路径推导（fishRoot / dshHome）
@@ -74,6 +74,7 @@ lib/
     ingest/
       parse.js                   v4 流水翻译为中立条目模型
       text.js                    fish 流水口径的身份 / 场景判定与群聊桥接信封剥壳（绑 v4 结构）
+      channels.js                读取 fish 落盘的 channels.json，建 sessionId → scene 权威映射；缺文件 / 坏件静默回空表
       thinking.js                reasoning 原文落 cold 独立 jsonl，库内存相对指针；读取口转发内核 thinking-cold
       collect.js                 采集编排：发现会话文件、拷贝隔离副本、解压、解析（不写帧库）
       import-all.js              离线存量一次性导入编排：跨批循环补缺 / 重扫，复用同一冷存隔离与落库链路，依赖可注入便于单测
@@ -91,9 +92,9 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 
 ## 首版范围（已定稿）
 
-- 采集：批次非实时、副本隔离；**手动归档**走 `her_xinhai` 的 `collect` 动作（主人侧，可全量或按 session 单补），不单独注册写库工具；另接两路自动钩子——压缩落定事件单补、静止轮询兜底，分源开关 `autoCollect.onCompaction` / `autoCollect.onIdleScan`，默认全关，关闭时不挂监听、不起定时器。行→帧映射，注入记 `injections`，不进正文。`refresh:true` 强制重扫已归档会话；thinking cold 开关开时，每次采集重写该会话的 reasoning.jsonl；墓碑采集未接，重采不会复活已撤回条目。
+- 采集：批次非实时、副本隔离；**手动归档**走 `her_xinhai` 的 `collect` 动作（主人侧，可全量或按 session 单补），不单独注册写库工具；另接两路自动钩子——压缩落定事件单补、静止轮询兜底，分源开关 `autoCollect.onCompaction` / `autoCollect.onIdleScan`，默认全关，关闭时不挂监听、不起定时器。行→帧映射，注入记 `injections`，不进正文。`refresh:true` 强制重扫已归档会话；已归档会话默认按文件字节指纹比对，大小未变跳过、文件变大（有新消息）才重采，重采由写入层 seq 级归并幂等不重复入库；thinking cold 开关开时，每次采集重写该会话的 reasoning.jsonl；墓碑采集未接，重采不会复活已撤回条目。**采集边界**：枚举后逐份解首帧取 `session.cwd`，默认只采 `fishRoot` 目录树下的会话；`config.collect.scope` 给了 cwd 前缀白名单则按它过滤，首帧读不到 cwd 的会话保守排除，其他 workspace 的私聊不进冷存 / 帧库。
 - 存储：SQLite；B2 身份字段、B3 侧车占位行、O-14 规则版实体、B6 指针化（未做）、C3 结构化日期；冷热分层，冷存不进首轮索引。
-- 检索：BM25 + CJK 切词 + A1–A9；停用功能字（虚词 / 代词 / 高频泛动词）入库侧不进倒排、查询侧不进候选；实体 person 剔角色泛称 / 编号 / 残片。B1 复现回声、B4 受众门（工作区 cwd 默认隔离，群/私离线粗版）、B5 两步动作面；附录 D 的 O-1~O-10、O-14~O-17。工作区目录经 `normalizeCwd` 归一（反斜杠转斜杠、去尾斜杠、Windows 小写）后按**精确等值**匹配（`f.cwd = ?`，非 LIKE 包含）；目录白名单数组属可选增强，本轮未实现。库统计 N / avgLen 落 `meta` 表缓存（X4）：检索优先读缓存，缺 / 空 / 失效回退全表聚合；idf 的 df 仍按查询词查 terms，不经缓存。
+- 检索：BM25 + CJK 切词 + A1–A9；停用功能字（虚词 / 代词 / 高频泛动词）入库侧不进倒排、查询侧不进候选；实体 person 剔角色泛称 / 编号 / 残片。B1 复现回声、B4 受众门（工作区 cwd 默认隔离，群/私离线粗版）、B5 两步动作面；附录 D 的 O-1~O-10、O-14~O-17。工作区目录经 `normalizeCwd` 归一（反斜杠转斜杠、去尾斜杠、Windows 小写）后按**精确等值**匹配（`f.cwd = ?`，非 LIKE 包含）；采集侧另有 cwd 前缀白名单 `collect.scope`（见采集边界）。外人侧检索在 SQL 层下推 `f.scene = 'group'`，私聊旧稿对群不可见，条目可见性仍由身份矩阵后滤。库统计 N / avgLen 落 `meta` 表缓存（X4）：检索优先读缓存，缺 / 空 / 失效回退全表聚合；idf 的 df 仍按查询词查 terms，不经缓存。
 - 索引口径：`toolRefs`、`thinking` 只落帧级 / 条目元信息，不切词进 `terms` 倒排；reasoning 原文按会话落 `cold/<sessionId>/reasoning.jsonl` 冷存，`entries.thinkingRef` 存相对指针，原文不进正文列与倒排。思考原文调取出口与冷存副本开关独立：副本沿用 `thinkingColdEnabled`，调取口走 `thinkingReadEnabled`（默认关）；开时 `read` 带 `thinking:true` 按本条 entryId 回捞这一条原文（走 thinking 独立额度截断），`state` 不摊开原文；缺副本 / 找不到条目回退中性提示。
 - 撤回标记：`tombstone` 列读时自过滤；解析层预留撤回识别口（`deleted/recalled/withdrawn/removed/revoked` 字段或撤回类事件 type 命中即写碑、不进倒排）。当前 v4 流水不带撤回信号、宿主不推撤回源，识别分支空转，不自行产生墓碑条目。**隐私提示**：库内可能仍含已撤回的内容，且会被检索到；需要彻底清掉某条 / 某会话，用 `gc` 显式连带删条目处理。
 - 改稿覆盖：`surfaceOp.replace`（`startSeq`/`endSeq` 闭区间）标记新稿覆盖旧 seq 区间；落库时同 seq 改稿归并一行并清旧词项 / 实体 / 侧车，区间内在库旧条目打墓碑清派生，找不到旧条目的 seq 跳过；append 消息不受影响。
@@ -133,6 +134,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `usageLogEnabled` | 本地记动作骨架样本（词数 / 命中 / 前 3 分数覆盖 / 点开位次），不存原句与正文 | `find` / `read` 记账；`usage-report` 报文数据 |
 | `usageExportEnabled` | 导出报文才附双字词项；默认关，保守档只给词数与长度 | `usage-report` 报文 `terms` 字段 |
 | `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
+| `evidenceTagEnabled` | `find` 弱证据标 `[勉强对]` 与覆盖率来路句 `对上 x%`；与行内小标记独立，结论 verdict 行不挂此闸 | `find` 行内证据标注 |
 | `toolTraceLineEnabled` | `read` 末尾挂「本轮工具：…」行 | `read` 出口 |
 | `latencyLineEnabled` | 返回末尾挂耗时行 | 全部动作出口 |
 | `autoCollect.onCompaction` | 压缩落定后单补该会话 | 后台自动采集 |
@@ -172,7 +174,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `detail` | `find` | `true` 才附带相关度 / BM25 调试分数；默认不显 |
 | `cwd` | `reassign` | 目标工作区目录；日常检索目录由执行侧自动取，一般不必传 |
 | `batchSize` | `collect` | 本批处理份数，默认 5，范围 1~50 |
-| `refresh` | `collect` | `true` 强制重扫已归档会话；默认跳过已 committed 的会话 |
+| `refresh` | `collect` | `true` 强制重扫已归档会话；默认跳过文件大小未变的已 committed 会话，变大才补采 |
 | `olderThan` | `gc` | 保留最近 N 天；清早于 cutoff 的冷存纳入候选；0 = 不按日期清 |
 | `maxBytesMb` | `gc` | 冷存总量上限（MB），超了从最旧会话开始删到线以下；0 = 不按大小清 |
 | `withEntries` | `gc` | 连带删库内对应旧条目；默认 `false`，显式 `true` 才删，不可恢复 |
@@ -242,8 +244,8 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `；隔壁 K 条（正文 a / 壳 b），不参与检索` | 跨工作区墙的归档条数，日常 list/find 不铺，仅总览展开 |
 | `没对上大半。` / `只有一条够上，无旁证。` / `首条突出。` / `多条接近，词偏泛。` | `find` 命中分布结论（主判断，一行）：首条覆盖率低于下限先判「没对上大半」，不再夸突出；其余按单条无旁证、首末拉开、首尾挤在一起分档；锚点分数留 `detail` |
 | `(entryId · #k)` | `find` 多条命中时位次并进条目括号（从 1 起，含分页 offset）；单条命中不挂 |
-| `[勉强对]` | 过了严格门槛但贴线的弱证据条目；放宽轮召回的弱条目不在此行内重复标，由尾行「已放宽」集合级覆盖 |
-| `对上 x%[，靠扩展词对上]` | 条目级覆盖率来路句：覆盖率（命中原查询双字词 ÷ 查询双字词数）低于下限（起步 0.3）才挂，读数取整百分比；原词零命中、靠同义词扩展对上才补「靠扩展词对上」。只标注不过滤，达标 / 纯单字查询不挂；括号内不重复挂覆盖率 |
+| `[勉强对]` | 过了严格门槛但贴线的弱证据条目（`evidenceTagEnabled` 开）；放宽轮召回的弱条目不在此行内重复标，由尾行「已放宽」集合级覆盖 |
+| `对上 x%[，靠扩展词对上]` | 条目级覆盖率来路句（`evidenceTagEnabled` 开）：覆盖率（命中原查询双字词 ÷ 查询双字词数）低于下限（起步 0.3）才挂，读数取整百分比；原词零命中、靠同义词扩展对上才补「靠扩展词对上」。只标注不过滤，达标 / 纯单字查询不挂；括号内不重复挂覆盖率 |
 | `（命中 M；候选 K）` / `（显出 N / 命中 M；候选 K[，余 X（offset 下一偏移）][，已放宽]）` | `find` 尾行三数各管一件事：M=过门槛折叠后命中总数，K=门槛前倒排沾边候选数；列出条数与 M 齐平时不显「显出 N」，未列全（M>N）才标显出 N 并附「余 X」与下一偏移（= 本次 offset + 已显出条数），续跑带上；放宽门槛二次召回时标「已放宽」 |
 | `（本目录无归档…）` / `（库内无归档）` | 当前目录无归档 / 全库为空 |
 
@@ -313,6 +315,14 @@ node scripts/recall-benchmark.mjs [--cases <file.json>] [--report] [--features o
 - 框架逻辑见 `lib/core/recall/benchmark.js`（`normalizeCases` / `runBenchmark` / `summarize` / `buildReport`），夹具自检见 `test/recall-benchmark.test.mjs`。
 - **口径局限**：正例来自自己的库，属于自库自证，词面召回偏乐观；换说法 / 真实口语相关性测不到，严格 Recall 仍需真人 query 正例对照。
 
+## 规模预期与倒排边界（观察项）
+
+- 当前切词口径：CJK 实词单字 + 相邻双字滑窗全量入倒排（高频功能字 / 虚词 / 代词已由停用集剔出），拉丁 / 数字整词保留。词项行随条目近似线性增长——千条级库已达十万量级词项行；条目到万条级时倒排行与检索耗时会同步抬升。
+- 字符三元组预存：正文三元组入库时算好存 `trigrams` 表，查询读现成集合、不再每条候选现翻正文；每条多存一份三元组行，数量随正文长度线性涨（长文约为字符数−2 个三元组），与 `terms` 词项倒排分开存，不重复计词频。
+- 这一项**列为观察，不提前压召回**：万条级库先按实测跑检索性能基线（候选数 / 命中数 / 单查耗时，沿用 Recall 基准框架复测），不在候选池、门槛或切词口径上先行收紧。
+- 后续评估方向（库量上来、实测确有压力再动，改动前先看基线）：单字另走一路（不进主倒排、或作低权重旁路）、低频词按 df 截断；现阶段保留「命中优先于速度」的取向。
+
+
 ## 使用数据与隐私（标定样本）
 
 心海可在本地记一份**动作骨架样本**，用来校准检索阈值、降权系数与泛词表。这套口径隐私优先：**只收数字和结构，不碰记忆正文，也不识别本人**。装配 / 分发给他人前，请先把这一节知情说明读给对方。
@@ -357,6 +367,9 @@ xinhai:
     entitiesEnabled: true      # 规则实体抽取入 entities 表
     usageLogEnabled: false     # 本地记脱敏动作骨架样本（不存原句 / 正文 / 身份）
     usageExportEnabled: false  # usage-report 报文附双字词项；默认关，只给词数与长度
+  collect:
+    # 采集 cwd 前缀白名单；空数组 = 默认只采 fishRoot 目录树下的会话，其他 workspace 私聊不入库。
+    scope: []
   autoCollect:
     onCompaction: false
     onIdleScan: false
@@ -401,6 +414,7 @@ xinhai:
 | 开关 | 对应功能 | 关闭后 |
 | --- | --- | --- |
 | `markersEnabled` | 行内小标记：思（带思考块）、↑（有上一轮）、↓（有下一轮）；另在 `read` 的 `model` 行尾挂「当时的回复…」时效注 | 列表 / 定位结果不带这些提示标记，`read` 不显时效注；正文不变 |
+| `evidenceTagEnabled` | `find` 行内证据标注：`[勉强对]` 弱证据标 + `对上 x%` 覆盖率来路句；与 `markersEnabled` 解耦，命中结论 verdict 行始终独立显示 | 不显弱证据 / 来路句；结论行与正文不变 |
 | `toolTraceLineEnabled` | read 每轮正文末尾「本轮工具：…」痕迹行 | 出口不显工具行；与 B 档 `toolTraceEnabled` 区分：那是入库记不记，这是出口显不显 |
 | `latencyLineEnabled` | 返回末尾一行本次耗时 | 不显耗时行（耗时仍记进查询日志） |
 | `thinkingReadEnabled` | `read` 带 `thinking:true` 时从该会话冷存回捞本条思考原文，走 thinking 独立额度截断；`state` 只挂回捞提示 | read / state 仍只给字数元信息，不回原文；与 B 档 `thinkingColdEnabled` 区分：那是入库落不落副本，这是出口显不显 |
@@ -412,15 +426,27 @@ xinhai:
 | `usageLogEnabled` | 本地把 `find` / `read` 的骨架数字写入 `usage_samples`：词数、去重词长、命中 / 候选数、前 3 分数与覆盖率、点开位次、耗时；同序列按时间窗归组 | 不记任何动作样本；`usage-report` 报文为空 |
 | `usageExportEnabled` | `usage-report` 报文轮次附双字词项 | 报文只给词数与词表长度，不带具体词项（保守档） |
 
+### 场景识别约定
+
+场景（`group` / `private` / `channel`）决定受众门把会话归到主人侧还是外人侧。现行桥的离线流水事件里不带 `scene` / `channel`，`agentPreset` 多为 `standard`，场景靠下面这条链逐级兜底判定：
+
+1. **channels.json 会话映射（权威）**：fish 落盘的场次表，`sessionId → scene` 直接定档。兼容两种结构——`{ version, list: [{ key, scene, sessionId }] }` 与顶层数组；条目取 `sessionId ?? id`，`scene` 缺失时用 `key` 兜底（`qq-group:` 一类前缀归一到 group，`qq-private:` 归到 private）。文件缺失、JSON 损坏、条目非对象或缺 id 都静默跳过回空表，交后续兜底，不抛错。
+2. **事件自带 `source.scene`**：映射未命中时沿用事件字段直给。
+3. **标题关键词兜底**：会话标题命中默认关键词「群聊」（可配 `groupKeywords` 覆盖）判 group。
+4. **旧桥命名 / preset 约定**：id 前缀 `qqb-g-` → group、`qqb-p-` → private；`source.channel` 含「群」或 `agentPreset` 含 `qq-chat` 判 group。
+5. **兜底 `private`**：以上都没命中不替主人猜群，落主人侧。
+
+身份随定稿场景回填：桥接消息 `source.kind` 为 `user`，群场景记 `heard`（群里其他说话人），私场景记 `owner`（主人自己说的）；`qq` / `wechat` 记 `heard`，`model` 记 `model`，自动唤醒记 `auto`，插件来源记 `plugin`，判不出记 `unknown`。正文信封里出现的「群聊」字样不参与场景判定。
+
 ### 受众门口径（`audienceGateEnabled` 开启后生效）
 
 门分两层判定，内核中立不绑宿主：
 
-- **场景二分类**：群聊（`scene=group`）＝外人侧；私聊 / 频道 / 判不出 / 上下文缺字段＝主人侧，判不定兜底主人侧。当前不做细粒度认人。
+- **场景二分类**：群聊（`scene=group`）＝外人侧；私聊 / 频道 / 判不出＝主人侧。场景判定优先级：fish 落盘的 `channels.json` 会话映射（权威）＞ 事件自带 `source.scene` ＞ 标题关键词兜底（默认「群聊」）＞ 旧桥前缀 / channel / agentPreset 约定 ＞ `private`；映射文件缺失 / 解析失败时静默走兜底规则。当前不做细粒度认人。
 - **身份可见矩阵**：主人侧六档（owner / model / auto / plugin / unknown / heard）全可见；外人侧仅 `heard`（群里其他说话人）可见，且只限当前群会话，owner / model / auto / plugin / unknown 一律隐藏；外人侧 `model` 保守不放开。
 - **跨工作区**：翻全部工作区（allWorkspaces）只主人侧可用，外人侧直接拒。
 - **未归类条目**（`frames.cwd` 空）：入库不阻断；日常 list / find 不可见，不混进目录结果；仅主人侧通过管理动作查看。管理动作 `orphans`（列未归类会话）、`reassign`（把某会话帧批量归入指定目录）、`collect`（手动归档）、`gc`（清冷存 / 连带删条目）、`diag`（只读诊断）并入现有 `her_xinhai`，不单独注册工具，外人侧不可调。
-- **兜底**：宿主侧受众上下文取不到时保守拒绝并回具体原因，不退化成全库；主人看未归类走单独管理动作。
+- **兜底**：直调 / 测试无任何执行上下文按主人侧兼容放行；运行时有上下文但解析不出会话 id，保守按外人侧收紧（无 sessionId 全隐藏），不默认主人侧放行；宿主侧受众上下文取不到目录时保守拒绝并回具体原因，不退化成全库；主人看未归类走单独管理动作。
 - **遗留**：等桥接流水能稳定带出发送人 id（QQ 号 / userId，`entries.userId` 列已预留，当前离线流水取不到留空）后，再从主人 / 外人两档扩成按人分档；昵称只作显示，不作分人依据。
 
 > 底层清洗细则（渠道标签、旧桥包裹拆解、路径占位、引用块占位、think 标签去痕、空白折叠）不外露成开关；要调优先改规则本身。阈值 / 权重按上面两档走 `budget / recall / relevance / custom` 覆盖链：日常档可调出口密度与召回松紧，进阶档权重类不懂别动；样本攒够前默认值只是起步值，不冒充已标定。

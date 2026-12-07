@@ -11,7 +11,7 @@ import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { search } from '../lib/core/recall/search.js'
-import { prepareQuery } from '../lib/core/recall/query.js'
+import { prepareQuery, trigrams } from '../lib/core/recall/query.js'
 import { normalizeCwd } from '../lib/core/ingest/normalize.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -199,6 +199,29 @@ test('查询抽段：≥3 字连续 CJK 段进 phrases，双字与拉丁整词�
   assert.ok(q.phrases.includes('文件资源管理器'))
   assert.ok(!q.phrases.includes('环带'))
   assert.ok(!q.phrases.some((p) => /[a-z0-9]/.test(p)))
+})
+
+test('trigram 集合查询级缓存：prepareQuery 备好 trigramSet，与逐字现算一致', () => {
+  const q = prepareQuery('那盏灯的光很亮')
+  assert.ok(q.trigramSet instanceof Set)
+  assert.deepEqual([...q.trigramSet].sort(), [...trigrams(q.norm)].sort())
+})
+
+test('trigram 权重为 0：跳过该分量现算，hit.trigram 回 0', () => {
+  const off = search(db, '星图', { fusion: { trigram: 0 } })
+  for (const h of off.hits) assert.equal(h.trigram, 0)
+})
+
+test('trigram 预存缺失：回退按正文现算兜底，分量与读预存一致', () => {
+  const before = search(db, '星图 环带')
+  const beforeBy = new Map(before.hits.map((h) => [h.entryId, h.trigram]))
+  db.prepare('DELETE FROM trigrams').run()
+  const after = search(db, '星图 环带')
+  const afterBy = new Map(after.hits.map((h) => [h.entryId, h.trigram]))
+  for (const [id, v] of beforeBy) {
+    assert.ok(afterBy.has(id))
+    assert.equal(afterBy.get(id), v)
+  }
 })
 
 test('打分分量全关：实体 / 回声分量置 0，身份权重平权为 1', () => {

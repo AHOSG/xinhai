@@ -186,3 +186,114 @@ test('管理动作 gc/diag：外人侧拒；主人侧放行', () => {
     close()
   }
 })
+
+test('P0-4 scene 墙：同目录私聊帧对群外人不可见（SQL 下推 + 后滤双保险）', () => {
+  const { db, close } = openDb(join(tmp, 'g8.db'))
+  try {
+    // 私聊与群聊落在同一工作区目录，验证群外人看不到私聊旧稿。
+    ingestSession(db, buildPrivate('session-priv-shared', '私聊里谈的环带密钥', '私聊回的密钥答复', 'C:/shared'))
+    ingestSession(db, buildGroup('qqb-g-100', 'C:/shared', '群里聊的星图轨道', '群里模型回的轨道答复'))
+
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const listRes = runAction(db, 'list', { cwd: 'C:/shared', __audience: guest('qqb-g-100', 'C:/shared') }, budget)
+    assert.ok(listRes.ok)
+    assert.match(listRes.text, /群里聊的星图轨道/)
+    assert.doesNotMatch(listRes.text, /私聊里谈的环带密钥/)
+    assert.doesNotMatch(listRes.text, /私聊回的密钥答复/)
+    assert.doesNotMatch(listRes.text, /群里模型回的轨道答复/) // model 仍隐藏
+
+    // find 同词：私聊命中的条目对群外人不出结果。
+    const findRes = runAction(db, 'find', { query: '环带密钥', cwd: 'C:/shared', __audience: guest('qqb-g-100', 'C:/shared') }, budget)
+    assert.ok(findRes.ok)
+    assert.doesNotMatch(findRes.text, /私聊里谈的环带密钥/)
+  } finally {
+    close()
+  }
+})
+
+/** 群会话多轮：每条 user 判 heard，assistant 判 model。 */
+function buildGroupMulti(id, cwd, users) {
+  const lines = [line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} })]
+  users.forEach((u, i) => {
+    lines.push(line({ type: 'turn/start', seq: 1 + i * 3, time: TS + i * 3000, data: { turn: i + 1 } }))
+    lines.push(line({
+      type: 'user/message', seq: 2 + i * 3, time: TS + i * 3000 + 1000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: u }] },
+    }))
+    lines.push(line({
+      type: 'assistant/message', seq: 3 + i * 3, time: TS + i * 3000 + 2000,
+      data: { turn: i + 1, message: { content: [{ type: 'text', text: `群模型回复 ${u}` }] } },
+    }))
+  })
+  return parseSession(lines.join('\n'), { id })
+}
+
+test('P2-8 find：受众 / 目录过滤下推后分页，total 只数可见条目，offset 续跑不跳条', () => {
+  const { db, close } = openDb(join(tmp, 'g-p28.db'))
+  try {
+    ingestSession(db, buildGroupMulti('qqb-g-100', 'C:/g', ['轨道倾角参数', '轨道倾角偏移']))
+    ingestSession(db, buildGroup('qqb-g-200', 'C:/h', '轨道倾角别群消息', '别群模型回复'))
+    ingestSession(db, buildPrivate('session-priv-p28', '轨道倾角私聊内容', '私聊模型答复', 'C:/x'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const g = guest('qqb-g-100', 'C:/g')
+
+    const all = runAction(db, 'find', { query: '轨道倾角', cwd: 'C:/g', __audience: g }, budget)
+    assert.ok(all.ok)
+    assert.equal(all.total, 2, 'total 只计当前群可见 heard，不含 model / 别群 / 私聊')
+    assert.match(all.text, /轨道倾角参数/)
+    assert.match(all.text, /轨道倾角偏移/)
+    assert.doesNotMatch(all.text, /群模型回复/)
+    assert.doesNotMatch(all.text, /别群/)
+    assert.doesNotMatch(all.text, /私聊/)
+
+    // 分页：第一页一条，第二页续跑取到另一条，不跳条、不重复。
+    const p1 = runAction(db, 'find', { query: '轨道倾角', cwd: 'C:/g', limit: 1, offset: 0, __audience: g }, budget)
+    const p2 = runAction(db, 'find', { query: '轨道倾角', cwd: 'C:/g', limit: 1, offset: 1, __audience: g }, budget)
+    assert.equal(p1.total, 2)
+    assert.equal(p2.total, 2)
+    assert.equal(p1.hits.length, 1)
+    assert.equal(p2.hits.length, 1)
+    assert.notEqual(p1.hits[0].entryId, p2.hits[0].entryId)
+  } finally {
+    close()
+  }
+})
+
+test('P2-10 list：有条目但全被门拦住时，走被拦口径，不报总数、不泄露存在性', () => {
+  const { db, close } = openDb(join(tmp, 'g-p210.db'))
+  try {
+    ingestSession(db, buildGroup('qqb-g-200', 'C:/h', '别群朋友问的天气问题', '别群模型回的天气答复'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    // 访客属于 100 群，却落在 200 群目录：库里有条目，但对当前身份全不可见。
+    const res = runAction(db, 'list', { cwd: 'C:/h', __audience: guest('qqb-g-100', 'C:/h') }, budget)
+    assert.ok(res.ok)
+    assert.match(res.text, /没有对你可见的记忆/)
+    assert.doesNotMatch(res.text, /别群朋友问的天气问题/)
+    assert.doesNotMatch(res.text, /别群模型回的天气答复/)
+    assert.doesNotMatch(res.text, /（\d+ 条/)
+    assert.equal(res.total, 0)
+  } finally {
+    close()
+  }
+})
+
+test('P2-11 read/state：主人侧显式会话可回读未归类条目；外人侧仍拦', () => {
+  const { db, close } = openDb(join(tmp, 'g-p211.db'))
+  try {
+    ingestSession(db, buildOrphan('session-orphan-read', '未归类残片内容一句'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const ownerArgs = { session: 'session-orphan-read', entry: '2', allWorkspaces: true, __audience: owner('') }
+
+    const readOwner = runAction(db, 'read', ownerArgs, budget)
+    assert.ok(readOwner.ok, '主人侧显式 session 应能回读未归类条目')
+    assert.match(readOwner.text, /未归类残片内容一句/)
+
+    const stateOwner = runAction(db, 'state', ownerArgs, budget)
+    assert.ok(stateOwner.ok, '主人侧显式 session 应能查未归类条目状态')
+
+    const readGuest = runAction(db, 'read', { session: 'session-orphan-read', entry: '2', __audience: guest('qqb-g-100', '') }, budget)
+    assert.equal(readGuest.ok, false, '外人侧未归类条目仍拦')
+  } finally {
+    close()
+  }
+})

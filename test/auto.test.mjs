@@ -132,3 +132,27 @@ test('dispose 后：事件与轮询都不再触发', async () => {
   await Promise.resolve()
   assert.equal(calls.length, 0)
 })
+
+test('静止兜底（增量指纹）：已采但文件变大的静止会话重采，指纹一致跳过', async () => {
+  const now = Date.now()
+  const files = [
+    { id: 'grown', size: 200, mtimeMs: now - 2 * 3600 * 1000 },
+    { id: 'same', size: 100, mtimeMs: now - 2 * 3600 * 1000 },
+  ]
+  const calls = []
+  const deps = {
+    paths: basePaths,
+    store: baseStore,
+    collect: async (args) => calls.push(args),
+    knownIds: () => new Map([['grown', 120], ['same', 100]]),
+    listFiles: async () => files,
+    log: () => {},
+  }
+  const cfg = { ...resolveConfig({}).autoCollect, onIdleScan: true, idleHours: 1 }
+  const hook = registerAutoCollect({ on() { return () => {} } }, { ...deps, cfg })
+
+  await hook.tick()
+  await Promise.resolve()
+  assert.deepEqual(calls.map((c) => c.session), ['grown'])
+  hook.dispose()
+})

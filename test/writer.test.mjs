@@ -10,9 +10,10 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { openDb, resetDatabase, vacuum, SCHEMA_VERSION } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
-import { ingestSession, recluster, clusterKey } from '../lib/core/store/writer.js'
+import { ingestSession, recluster, clusterKey, backfillTrigrams } from '../lib/core/store/writer.js'
+import { writeSession } from '../lib/fish/store.js'
 import { unwrapBridge } from '../lib/fish/ingest/text.js'
-import { normalizeText } from '../lib/core/ingest/normalize.js'
+import { normalizeText, trigrams } from '../lib/core/ingest/normalize.js'
 import { extractEntities } from '../lib/core/ingest/entities.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -86,6 +87,32 @@ test('幂等：重复入库不新增条目（唯一键兜底，可补字段原�
 
     const total = db.prepare('SELECT COUNT(*) c FROM entries').get()
     assert.equal(total.c, 2)
+  } finally {
+    close()
+  }
+})
+
+test('P3-16：重采区分新增 / 更新，冲突 UPDATE 不计新增；size 回传源文件字节', () => {
+  const { db, close } = openDb(join(tmp, 'w15.db'))
+  try {
+    const first = ingestSession(db, buildParsed(), { size: 1234 })
+    assert.equal(first.entries, 2)
+    assert.equal(first.updated, 0)
+    assert.equal(first.size, 1234)
+
+    const again = ingestSession(db, buildParsed(), { size: 1234 })
+    assert.equal(again.entries, 0, '已存在条目走更新，不再计新增')
+    assert.equal(again.updated, 2, '两条冲突更新计入 updated')
+    assert.equal(again.size, 1234)
+
+    const total = db.prepare('SELECT COUNT(*) c FROM entries').get()
+    assert.equal(total.c, 2)
+
+    // P3-14：terms / entities 各补 entryId 索引，重采派生清理走索引。
+    const idx = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_terms_entry','idx_entities_entry')")
+      .all()
+    assert.equal(idx.length, 2)
   } finally {
     close()
   }
@@ -592,6 +619,76 @@ test('存量回填 recluster：clusterId 置空后按会话 + 哈希补键，幂
   }
 })
 
+test('三元组入库预存：trigrams 表集合与正文现算一致', () => {
+  const { db, close } = openDb(join(tmp, 'w15.db'))
+  try {
+    const text = [
+      line({ type: 'session', id: 'session-w15', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({
+        type: 'user/message', seq: 2, time: TS + 1000,
+        data: { source: { kind: 'user' }, content: [{ type: 'text', text: '帮我看下星图的环带结构' }] } },
+      ),
+    ].join('\n')
+    ingestSession(db, parseSession(text, { id: 'session-w15' }))
+    const row = db.prepare("SELECT entryId, textNorm FROM entries WHERE role='inbound'").get()
+    const stored = db.prepare('SELECT term FROM trigrams WHERE entryId = ?').all(row.entryId).map((r) => r.term)
+    assert.deepEqual(stored.sort(), [...trigrams(row.textNorm)].sort())
+    assert.ok(stored.length > 0)
+  } finally {
+    close()
+  }
+})
+
+test('三元组重采覆盖：旧正文三元组随派生清理不残留', () => {
+  const { db, close } = openDb(join(tmp, 'w16.db'))
+  try {
+    const mk = (body) => [
+      line({ type: 'session', id: 'session-w16', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({
+        type: 'user/message', seq: 2, time: TS + 1000,
+        data: { source: { kind: 'user' }, content: [{ type: 'text', text: body }] } },
+      ),
+    ].join('\n')
+    ingestSession(db, parseSession(mk('第一版星图环带结构'), { id: 'session-w16' }))
+    ingestSession(db, parseSession(mk('第二版完全不同的港口码头'), { id: 'session-w16' }))
+    const row = db.prepare("SELECT textNorm FROM entries WHERE role='inbound' ORDER BY seq").get()
+    const stored = db.prepare('SELECT term FROM trigrams').all().map((r) => r.term)
+    assert.deepEqual(stored.sort(), [...trigrams(row.textNorm)].sort())
+    // 第一版特有三字三元组（星图环）不残留。
+    assert.ok(!stored.includes('星图环'))
+  } finally {
+    close()
+  }
+})
+
+test('三元组存量回填：清空后按 textNorm 补算，幂等二次不重复', () => {
+  const { db, close } = openDb(join(tmp, 'w17.db'))
+  try {
+    const text = [
+      line({ type: 'session', id: 'session-w17', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({
+        type: 'user/message', seq: 2, time: TS + 1000,
+        data: { source: { kind: 'user' }, content: [{ type: 'text', text: '旧库遗留的一段长正文需要补算三元组' }] } },
+      ),
+    ].join('\n')
+    ingestSession(db, parseSession(text, { id: 'session-w17' }))
+    db.prepare('DELETE FROM trigrams').run()
+    const first = backfillTrigrams(db)
+    assert.ok(first.backfilled >= 1)
+    assert.ok(first.terms > 0)
+    const row = db.prepare("SELECT textNorm FROM entries WHERE role='inbound'").get()
+    const stored = db.prepare('SELECT term FROM trigrams').all().map((r) => r.term)
+    assert.deepEqual(stored.sort(), [...trigrams(row.textNorm)].sort())
+    const again = backfillTrigrams(db)
+    assert.equal(again.backfilled, 0)
+  } finally {
+    close()
+  }
+})
+
 /** 构造一条带实体 / 短应答 / 工具调用的会话夹具。 */
 function buildSwitchSession(id) {
   const text = [
@@ -704,6 +801,56 @@ test('工具痕迹单项开：toolTraceEnabled 开时帧级 toolRefs 落库', ()
     const refs = JSON.parse(frame.toolRefs)
     assert.equal(refs.length, 1)
     assert.equal(refs[0].tool, 'read_file')
+  } finally {
+    close()
+  }
+})
+
+test('缺 seq 兜底：无序号同文条目入库不撞主键，entryId 唯一非 undefined', () => {
+  const { db, close } = openDb(join(tmp, 'w-noseq.db'))
+  try {
+    const text = [
+      line({ type: 'session', id: 'session-noseq', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '重复同一句' }] } }),
+      line({ type: 'user/message', time: TS + 2000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '重复同一句' }] } }),
+      line({ type: 'assistant/message', time: TS + 3000, data: { message: { content: [{ type: 'text', text: '回复一句' }] } } }),
+    ].join('\n')
+    const parsed = parseSession(text, { id: 'session-noseq' })
+    const res = ingestSession(db, parsed)
+    assert.equal(res.entries, 3)
+    const rows = db.prepare('SELECT entryId, seq FROM entries').all()
+    assert.equal(rows.length, 3)
+    for (const r of rows) {
+      assert.ok(!String(r.entryId).includes('undefined'))
+      assert.notEqual(r.seq, null)
+      assert.notEqual(r.seq, undefined)
+    }
+    assert.equal(new Set(rows.map((r) => r.entryId)).size, 3)
+  } finally {
+    close()
+  }
+})
+
+test('P1-5：入库 text 列存剥壳原话，信封抬头 / 指令壳不进正文列', () => {
+  const { db, close } = openDb(join(tmp, 'w-env.db'))
+  try {
+    const envelope = [
+      '## 这次', '## 群里有人跟你说话',
+      '（这是外部群聊，不是他私下跟你说话。这里的话不算"他来找过你"。）',
+      '阿林在群里说：', '能听到吗',
+      '回一句给群里。回完了用 growth_commit 记下来——不回也不记，也可以。',
+    ].join('\n')
+    const text = [
+      line({ type: 'session', id: 'session-env', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: envelope }] } }),
+    ].join('\n')
+    writeSession(db, parseSession(text, { id: 'session-env' }))
+    const row = db.prepare("SELECT text, speaker FROM entries WHERE role='inbound'").get()
+    assert.equal(row.text, '能听到吗')
+    assert.equal(row.speaker, '阿林')
+    assert.ok(!/## 这次|外部群聊|growth_commit|回一句给群里/.test(row.text))
   } finally {
     close()
   }

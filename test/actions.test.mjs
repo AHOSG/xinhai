@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
+import { writeSession } from '../lib/fish/store.js'
 import { runAction, hitVerdict, weakTag, originTag } from '../lib/core/recall/actions.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
@@ -949,6 +950,52 @@ test('read / state：跨工作区目录的条目读不到，不串隔壁归档',
     assert.ok(readY.ok)
     const readAny = runAction(db, 'read', { entry: bId }, new BudgetTracker(DEFAULTS.budget))
     assert.ok(readAny.ok)
+  } finally {
+    close()
+  }
+})
+
+test('read：桥接信封只出口剥壳原话，抬头 / 说话人前缀 / 指令壳不进 read 正文', () => {
+  const { db, close } = openDb(join(tmp, 'a-env.db'))
+  try {
+    const envelope = [
+      '## 这次', '## 群里有人跟你说话',
+      '（这是外部群聊，不是他私下跟你说话。这里的话不算"他来找过你"。）',
+      '阿林在群里说：', '能听到吗',
+      '回一句给群里。回完了用 growth_commit 记下来——不回也不记，也可以。',
+    ].join('\n')
+    const text = [
+      line({ type: 'session', id: 'session-env', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: envelope }] } }),
+    ].join('\n')
+    writeSession(db, parseSession(text, { id: 'session-env' }))
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE role='inbound'").get().entryId
+    const res = runAction(db, 'read', { entry: entryId }, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(res.ok)
+    assert.match(res.text, /能听到吗/)
+    assert.doesNotMatch(res.text, /## 这次|外部群聊|growth_commit|回一句给群里|阿林在群里说/)
+  } finally {
+    close()
+  }
+})
+
+test('P2-9 证据标注与行内标记解耦：弱证据 / 来路句走 evidenceTagEnabled，verdict 结论行不挂开关', () => {
+  const { db, close } = openDb(join(tmp, 'p2-9.db'))
+  try {
+    seed(db)
+    // markers 开、证据标注关：行内小标记通道独立，弱证据标 / 覆盖率来路句不挂。
+    const eoff = runAction(
+      db, 'find', { query: '环带' }, new BudgetTracker(DEFAULTS.budget),
+      { features: { ...DEFAULTS.features, markersEnabled: true, evidenceTagEnabled: false } },
+    )
+    assert.ok(eoff.ok)
+    assert.doesNotMatch(eoff.text, /勉强对|对上 \d+%|靠扩展词/)
+
+    // 两开关都关：结论 verdict 行仍在，不被标注开关连带消失。
+    const bothOff = runAction(db, 'find', { query: '环带' }, new BudgetTracker(DEFAULTS.budget), { features: DEFAULTS.features })
+    assert.match(bothOff.text, /只有一条够上，无旁证|多条接近|首条突出|没对上大半/)
+    assert.doesNotMatch(bothOff.text, /勉强对|对上 \d+%|靠扩展词/)
   } finally {
     close()
   }

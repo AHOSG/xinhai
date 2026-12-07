@@ -56,3 +56,10 @@ test('xinhai 包裹层同样解析', () => {
   assert.equal(cfg.budget.resultLimit, 7)
   assert.equal(cfg.relevance.relaxFactor, 0.5)
 })
+
+test('collect.scope：默认空数组；覆盖去空去重保序；非数组回空', () => {
+  assert.deepEqual(resolveConfig({}).collect.scope, [])
+  const cfg = resolveConfig({ collect: { scope: ['C:/fish/home', 'C:/fish/home', '', '   '] } })
+  assert.deepEqual(cfg.collect.scope, ['C:/fish/home'])
+  assert.deepEqual(resolveConfig({ collect: { scope: 'not-an-array' } }).collect.scope, [])
+})
