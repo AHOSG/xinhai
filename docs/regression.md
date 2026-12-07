@@ -37,14 +37,18 @@
 - `thinking-read`：N15 调取出口——调取开关关带参不回原文；开关开 + `thinking:true` 按 entryId 回捞本条；不带参只给字数提示；冷存缺失 / jsonl 找不到条目中性回退不抛栈；外人侧受众门拦取不到；thinking 独立额度截断且不占正文池；entryId 定位不带出同会话另一条；state 开关开 / 关提示差异且不摊原文（8）
 - `auto`：分源开关默认全关、字符串 true 归一、双关零监听、压缩落定 end 无 error 触发 / 带 error 与非 end 不触发、busy 并发重投只采一次、静止轮询跳过 known 与新近、dispose 后事件与 tick 均不再触发（7）
 - `regression`：上表 6 条硬性质（6）
+- `config`：日常档条数 / 摘录 / 翻轮 / 放宽系数缺省回退 DEFAULTS、合法覆盖生效、非法回落与越界钳制、resultLimitMax 小于 resultLimit 被抬升、aroundMax 小于 aroundMin 纠正、xinhai 包裹层同样解析（6）
+- `custom-vocab`：追加停用单字不进入库词频与查询实词、双字词组保留；追加同义组经查询扩展；配置解析只收单字、同义组至少两词并去空去重；缺省 custom 为空表（4）
+- `panel`：白名单放行日常 / 进阶档可写字段、焊死项（自动采集段 / 路径 / 注入句柄 / 回填延迟）与未知键拒收；两层深拼覆盖不丢未覆盖段且不改入参；回环主机校验放行 localhost / 127.0.0.1 / [::1] 与带端口、拒收跨源主机；FileStore 串行读写、null 删键回落；只读快照给计数 / 路径布尔 / 生效与默认值且序列化不含 userId / 昵称 / sessionId / 正文；前端会写路径逐条交叉对齐白名单（6）
+- `client`：IIFE 注册 id 为包名、factory 为函数；factory 产物注入 slots/locale、返回 apply 与测试面组件、端点路径对齐后端；zh/en 字典键集合一致且非空（3）
 
-合计 205 用例，全绿。
+合计 226 用例，全绿。
 
 ## 代码分层（中立内核 + fish 适配）
 
 - `lib/core/`：中立内核，不 import 任何宿主包，只依赖 node 内置与模块内相对引用。含 schema/db、归一/切词/实体、writer 落库、整条 recall 检索管线、阈值常量。换宿主可整包复用。
 - `lib/fish/`：fish（dsh/cordis）适配层。`index.js` 实现插件契约 `apply/inject/name` 与工具注册、cwd 取值、日志转发；`config.js` 推导 fishRoot/dshHome 路径；`ingest/` 是 v4 流水翻译器（事件类型 → 中立帧/条目模型）、身份/场景判定、群聊桥接剥壳、zstd 解压、sessions 枚举；`store.js` 把桥接剥壳作为 `unwrapBridge` 钩子注入内核 writer。
-- 解耦边界：内核 writer 只吃中立条目模型，桥接剥壳经 options 钩子注入；身份/场景判定、v4 事件分支、目录约定全部留在 fish 层。`package.json` main 指向 `lib/fish/index.js`，`./core/*`、`./fish/*` 经 exports 子路径导出。
+- 解耦边界：内核 writer 只吃中立条目模型，桥接剥壳经 options 钩子注入；身份/场景判定、v4 事件分支、目录约定全部留在 fish 层。`package.json` main 指向 `lib/fish/index.js`，`./client` 指向面板前端 bundle，`./core/*`、`./fish/*` 经 exports 子路径导出。
 
 ## 待真机标定（不挡编码，跑通后再议）
 
@@ -90,7 +94,7 @@
 - userId 预留列（D12）：entries 增 `userId` 列；parse 层从 `source.userId/senderId/peerId/from` 与 `data.userId/senderId/peerId` 候选取，取不到留空。离线 v4 流水当前不带发言者 id，首版该列全空；不接实时成员表、不按 id 合并身份，以后桥消息能带 id 时列已在、补解析即可，不必重采加列。
 - 空结果库规模回显（D.5 memory blindness）：find / list 无命中时回一行当前作用域规模——committed 非空条目数 + 最早 / 最晚日期；空库提示「本目录 / 库内无归档」。让调用方分清「库里没有」还是「没搜对词」，不新增检索能力。
 - 有命中同样挂规模行：list / find 无论有无命中，末尾都带同一行库规模（条数 + 日期范围）；避免命中少量条目时误当成库内全部。`state` 不传 entry 时也回这行总览规模（传 entry 仍是单条侧车详情）。规模行不单独记预算。
-- 命中强度可见性（P3）：find 出口按轻重分两层。主判断——开头一行结论：首条覆盖率低于下限先判「没对上大半」，其余按只有一条够上·无旁证 / 首条突出 / 多条接近偏泛分档；贴门槛弱条目逐条挂 `[勉强对]`，放宽轮弱条目由尾行「已放宽」集合级覆盖，两档不重叠。背景——位次并进条目括号 `(entryId · #k)`，条目级覆盖率来路句：覆盖率（命中原查询双字词 ÷ 查询双字词数，单字滑窗不进覆盖率）低于 `coverageTagFloor`（起步 0.3）才挂 `对上 x%[，靠扩展词对上]`（读数取整百分比；原词零命中、命中来自同义词扩展才补扩展来路），只标注不过滤、达标 / 纯单字查询不挂，括号不重复挂覆盖率；尾行三数分开：`命中 M；候选 K`（M=过门槛折叠全集，K=倒排沾边候选），未列全才补 `显出 N` 并附「余 X（offset 下一偏移）」（下一偏移 = 本次 offset + 已显出条数）；齐平不显显出数，零命中只留候选数。锚点分数、分差裸值仍只在 `detail:true`；压线带 `weakBand`、分差拉开 `marginGap`、覆盖率来路下限 `coverageTagFloor`、软降权强度 `coverageDemoteLambda` 为起步值，待真机分布标定。覆盖率软降权（`coverageDemoteEnabled` 出厂关）：开时融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉，cover=1 / 纯单字不打折，只压序不踢池、不进门槛。召回率基准 `lib/core/recall/benchmark.js` + `scripts/recall-benchmark.mjs`（Recall@1/3/5，独立命令行只读真机库、不依赖宿主；正例走外部 cases 文件，`--report` 出脱敏报文剥句 / 正文 / 会话 id），夹具自检 `test/recall-benchmark.test.mjs`。
+- 命中强度可见性（P3）：find 出口按轻重分两层。主判断——开头一行结论：首条覆盖率低于下限先判「没对上大半」，其余按只有一条够上·无旁证 / 首条突出 / 多条接近偏泛分档；贴门槛弱条目逐条挂 `[勉强对]`，放宽轮弱条目由尾行「已放宽」集合级覆盖，两档不重叠。背景——位次并进条目括号 `(entryId · #k)`，条目级覆盖率来路句：覆盖率（命中原查询双字词 ÷ 查询双字词数，单字滑窗不进覆盖率）低于 `coverageTagFloor`（起步 0.3）才挂 `对上 x%[，靠扩展词对上]`（读数取整百分比；原词零命中、命中来自同义词扩展才补扩展来路），只标注不过滤、达标 / 纯单字查询不挂，括号不重复挂覆盖率；尾行三数分开：`命中 M；候选 K`（M=过门槛折叠全集，K=倒排沾边候选），未列全才补 `显出 N` 并附「余 X（offset 下一偏移）」（下一偏移 = 本次 offset + 已显出条数）；齐平不显显出数，零命中只留候选数。锚点分数、分差裸值仍只在 `detail:true`；压线带 `weakBand`、分差拉开 `marginGap`、覆盖率来路下限 `coverageTagFloor`、软降权强度 `coverageDemoteLambda` 为起步值，待真机分布标定。覆盖率软降权（`coverageDemoteEnabled` 出厂关）：开时融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉，cover=1 / 纯单字不打折，只压序不踢池、不进门槛。召回率基准 `lib/core/recall/benchmark.js` + `scripts/recall-benchmark.mjs`（Recall@1/3/5，独立命令行只读真机库、不依赖宿主；正例走外部 cases 文件，`--report` 出脱敏报文剥句 / 正文 / 会话 id），夹具自检 `test/recall-benchmark.test.mjs`。整段子串分量（`phraseBoostEnabled` 出厂关）：查询抽 ≥3 字连续 CJK 段，正文整段包含才加分，段不含标点、不跨句假连续；只抬序不开召回不进门槛，归一 `phraseN`，权重 `fusion.phrase` 起步 0.6、泛段下限 `phraseIdfFloor` 起步 0，均待标定。
 - 隔壁边界计数（D.5 memory blindness 补强）：规模行另按工作区墙附注「隔壁 X 条，不参与检索」；隔壁总数 = 隔壁正文 + 隔壁思考空壳，双列拆开（壳为 0 时只出正文数）。正文口径：全库 committed、tombstone=0、`textNorm!=''` 总数 − 当前 cwd 同口径总数；壳口径：同条件 `textNorm='' AND hasThinking=1` 全库 − 当前 cwd。隔壁只数跨工作区（cwd 不同）的条目，同目录被 session / 日期范围收窄掉的不算隔壁（没跨墙，只是本次没选中）；只计数、不读隔离区内容；当前工作区为空但别处有归档时同样标出隔壁条数，避免把工作区隔离误判成「这事从没发生过」；`allWorkspaces` 跨区时隔壁为 0、不显示附注。
 - find 摘录修正（真机 B）：命中条目摘录取本条 `textNorm`，不再误用帧级 `firstSentence`（同 turn 首条多为主人 inbound）；此前 model 条目会带出同帧主人首句，观感成身份标错 / 内容串号。帧首句不再进任何条目摘录（list/find/read 均取本条正文），`firstSentence` 列留在 frames 表供二期轮级分组标题预留。
 - 思考空壳单独计数（真机 C）：writer 返回 `thinkingShell`（有 reasoning、无正文的空壳条目数）；采集报告拆「正文条目 / 思考空壳」，规模行在正文条数后附注思考空壳数。落库总数含空壳，检索可见计数只数有正文条目，两者差值即空壳数。

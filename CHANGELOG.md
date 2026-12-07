@@ -2,6 +2,16 @@
 
 0.x 阶段小步迭代；改动按「新增 / 修复 / 健壮性 / 测试」归类。阈值与权重出厂起步值不变，待真机样本分布攒够后再标定。
 
+## [0.5.0] — 2026-12-07
+
+- **本地配置面板（路线 B：自带回环 web 服务）**：后端挂两条本机回环路由——`GET /api/dsh-fish-xinhai/state` 只读整份快照、`POST /api/dsh-fish-xinhai/settings` 写一个白名单路径（`value=null` 删除覆盖、回落部署默认）。前端设置卡分两层：日常档（20 个功能开关 + 预算 / 摘录 / 衰减 / 日常阈值 + 本机词表）与进阶档折叠区（融合 / 身份 / BM25 / 压线带权重，挂警示「不知道自己在调什么就别动」）。只读快照给条目 / 帧 / 会话 / 实体 / 冷存计数、路径存在性、已注册工具与降级原因，不带原文 / 昵称 / userId / 会话 id。面板覆盖层落 `$DSH_HOME/state/dsh-fish-xinhai/settings.json`，稀疏叠加在 `cordis.patch.yml` 部署配置之上；写入后重算生效配置、刷新预算、先卸后重挂工具与自动钩子。焊死项（受众门身份矩阵、cwd 精确等值墙、写库门判定、脱敏口径、出厂默认全关）不进白名单，面板写不进来。宿主无 `webServer` 服务时静默降级、不挂路由。`package.json` 经 `./client` 导出前端 bundle、`dsh.client` 声明 web 客户端（立即加载，locale 注入）。
+- **整段子串命中分量**：新开关 `phraseBoostEnabled`（出厂关）。查询抽 ≥3 字连续 CJK 段（拉丁 / 数字整词已由 BM25 整词覆盖，不重复收），正文整段包含才记命中；段不含标点，`textNorm` 保留标点换行，includes 不会跨句 / 跨标点假连续。只抬排序，不单独开召回、不进硬门槛；按查询段数归一 0–1，融合权重 `fusion.phrase` 起步 0.6（待标定）。泛段下限 `relevance.phraseIdfFloor`（起步 0 = 不压，待标定）：段内双字最大 idf 低于该值视为到处都有的泛段，不给加成。返回 `phraseRaw` / `phraseN`。与 trigram 口径分开：trigram 是无序字符三元组集合，phrase 是连续字面整段，不重复计分。
+- **日常档旋钮转可配**：list / find 条数（`budget.resultLimit` 默认 20、`resultLimitMax` 硬顶 50）、行摘录字数（`listClip` 60 / `findClip` 120 / `refClip` 120）、read 翻轮边界（`aroundMin` -1 / `aroundMax` 2）、首轮空候选放宽系数（`relevance.relaxFactor` 0.6）由硬编码改走配置，缺项 / 非法回退内核默认并带范围钳制。进阶档（融合 / 身份权重、BM25 k1/b、phraseIdfFloor、coverageDemoteLambda）仍走 `relevance` 覆盖链，不懂别动。
+- **本机追加词表**：`custom.stopSingle`（追加停用单字，只收单字）、`custom.synonyms`（追加同义组 `[基准, ...扩展]`，至少两词）只叠加、不动内置停用表 / 同义组；查询侧过滤与扩展、入库切词两侧共用。追加停用字只影响之后新采集，存量需 refresh 重采。离线脚本仍走独立 on/off 档，不经 yml 词表。
+- **修复**：`relevance.phraseIdfFloor` 此前内核已支持但 `find` 动作面未传入，一直回退内核默认；现补传。
+- **配置模板补露**：`cordis.patch.yml` 注释补此前漏列的 `weakBand / marginGap / coverageTagFloor / coverageDemoteLambda / phraseIdfFloor / fusion.phrase` 及新增日常档键。
+- **测试**：新增 `test/config.test.mjs`（日常档键回退 / 钳制 / 上限抬升 / 翻轮纠正 / xinhai 包裹层）、`test/custom-vocab.test.mjs`（追加停用字不进频次与实词、追加同义组扩展、解析去空去重 / 单元素组过滤 / 缺省空表）；面板侧 `test/panel.test.mjs`（白名单放行 / 焊死项拒收、两层深拼、回环主机校验、覆盖层删键回落、只读快照计数与脱敏、前后端可写路径交叉对齐）、`test/client.test.mjs`（IIFE 注册、factory 产物、端点路径、zh/en 字典键一致）。全量 226 用例绿。
+
 ## [0.4.4] — 2026-12-07
 
 命中强度出口分级（P3）+ 出口句式压缩：`find` 按轻重分两层——主判断给结论句与弱证据标，背景数进括号；不默认铺裸分。全量 192 用例绿。
@@ -108,7 +118,7 @@
 ### 可配置化
 - 检索打分参数纳入 `config.relevance` 覆盖链，可在 patch.yml 逐项调整；缺项 / 非法值回退出厂默认：
   - BM25：`bm25.k1`（词频饱和，起步 1.5）、`bm25.b`（长度归一，起步 0.75）；
-  - 融合分量权重：`fusion.trigram` / `tag` / `recall` / `entity`；
+  - 融合分量权重：`fusion.trigram` / `tag` / `recall` / `entity` / `phrase`；
   - 身份类型权重：`identity.owner` / `heard` / `model` / `auto` / `plugin` / `unknown`。
 - 装配模板 `cordis.patch.yml` 补上述参数的注释示例。
 
@@ -117,7 +127,7 @@
 - `read` / `state` 直查补上工作区目录墙：传错 cwd 时隔壁归档条目读不到，不串库；同目录或未指定目录（离线降级）仍可正常读取。
 
 ### 打分修正
-- 各融合分量先归一到 0–1 再加权：BM25 走饱和值，首句命中、实体命中封顶归一；返回新增 `tagN` / `entityN` 归一分量。
+- 各融合分量先归一到 0–1 再加权：BM25 走饱和值，首句命中、实体命中封顶归一；返回新增 `tagN` / `entityN` / `phraseN` 归一分量。
 - 门槛过滤与排序统一到同一套归一融合分 `score`，不再用 relevance 单分量卡门槛；靠实体 / 首句抬分的条目不会在 BM25 门槛被误刷掉。
 - 同义词权重提到饱和曲线之外：`weight × 词项分`，0.6 同义权重不再被饱和函数非线性变形。
 

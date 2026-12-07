@@ -194,6 +194,13 @@ test('查询切词：停用单字不进 contentTerms，实词单字保留', () =
   assert.ok(q.contentTerms.includes('光'))
 })
 
+test('查询抽段：≥3 字连续 CJK 段进 phrases，双字与拉丁整词不收', () => {
+  const q = prepareQuery('文件资源管理器 node 环带')
+  assert.ok(q.phrases.includes('文件资源管理器'))
+  assert.ok(!q.phrases.includes('环带'))
+  assert.ok(!q.phrases.some((p) => /[a-z0-9]/.test(p)))
+})
+
 test('打分分量全关：实体 / 回声分量置 0，身份权重平权为 1', () => {
   // 先给 session-C 条目记一次复现，模拟被反复调取。
   const entry = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-C'").get()
@@ -294,5 +301,42 @@ test('覆盖率软降权：低覆盖条目开后排序下沉，高覆盖几乎�
     assert.ok(typeof weakOn.cover === 'number' && weakOn.cover >= 0 && weakOn.cover <= 1)
   } finally {
     demote.close()
+  }
+})
+
+test('整段子串：连续段命中给 phrase 加成，被标点隔开的散词不中；分量关闭置 0', () => {
+  const ph = openDb(join(tmp, 'phrase.db'))
+  try {
+    const TS = 1733452800000
+    const line = (o) => JSON.stringify(o)
+    const strong = [
+      line({ type: 'session', id: 'session-PH1', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '文件资源管理器的路径找不到了' }] } }),
+    ].join('\n')
+    const weak = [
+      line({ type: 'session', id: 'session-PH2', createdAt: TS + 3000, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS + 3000, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 4000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '先整理文件，再看资源，最后找到管理器' }] } }),
+    ].join('\n')
+    ingestSession(ph.db, parseSession(strong, { id: 'session-PH1' }))
+    ingestSession(ph.db, parseSession(weak, { id: 'session-PH2' }))
+
+    const on = search(ph.db, '文件资源管理器', {
+      features: { ...DEFAULTS.features, phraseBoostEnabled: true },
+      minScore: 0,
+    })
+    const strongHit = on.hits.find((h) => h.sessionId === 'session-PH1')
+    const weakHit = on.hits.find((h) => h.sessionId === 'session-PH2')
+    assert.ok(strongHit && weakHit, '两条都应在候选池（phrase 不踢池）')
+    assert.equal(strongHit.phraseRaw, 1, '整段连续命中应记 1 段')
+    assert.equal(weakHit.phraseRaw, 0, '被标点隔开的散词不应整段命中')
+    assert.ok(strongHit.phraseN > 0 && strongHit.phraseN <= 1, 'phrase 归一落在 0–1')
+    assert.equal(weakHit.phraseN, 0)
+
+    const off = search(ph.db, '文件资源管理器', { features: DEFAULTS.features, minScore: 0 })
+    for (const h of off.hits) assert.equal(h.phraseRaw, 0, '分量关闭时 phraseRaw 应为 0')
+  } finally {
+    ph.close()
   }
 })

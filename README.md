@@ -7,12 +7,13 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 - **这是什么**：fish 旁路长期记忆归档与检索补充层——离线副本隔离采集，存本机 SQLite 帧库，词法召回；记不清原话、只记得大意时先给短摘录，需要再展开原文。
 - **怎么取用**：源码放本地，以 link / junction 挂到 profile 的 `node_modules`，装配示例见 `cordis.patch.yml`；需 Node ≥ 22.5，零第三方依赖。所有功能开关出厂默认全关，逐项显式打开。
 - **标定尺子**：`node scripts/recall-benchmark.mjs --cases <文件> --report`，独立命令行跑 Recall@1/@3/@5，只读帧库、可出脱敏报文；正例样例见 `scripts/bench-cases.example.json`。
+- **配置面板**：宿主插件配置页有本卡。日常档开关 / 旋钮即时生效，进阶权重折叠收起并挂警示；面板只写本机覆盖层（`~/.dsh/state/dsh-fish-xinhai/settings.json`），不改出厂默认，焊死项写不进来。无 web 服务时静默降级，仍可用 `cordis.patch.yml` 配置。
 - **隐私**：记忆只存本机，不联网、不自动上报；导出报文不带原句 / 正文 / 条目 id / 会话 id / 路径 / 昵称；匿名 id 为随机 UUID，对不上真实身份。详见下方「使用数据与隐私」。
 - **立场**：不上 npm、不打公开 release，仅源码本地自取；详见下方「装配」。
 
 ## 版本更新
 
-当前 **0.4.3**（2026-12-07）：model 旧回复时效注同段去重（同轮多条 model 只第一条挂注）；0.4.2 新增离线存量一次性导入脚本（方案 A，命令行直调，不进工具面、不挂自动钩子）；0.4.1 含思考过程隔离标注与 model 旧回复时效注；此前 0.4.0 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取与出口文案收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前 **0.5.0**（2026-12-07）：新增本地配置面板（自带回环 web 服务 + 浏览器设置卡，日常档 / 进阶折叠区 / 只读库状态快照）；日常档旋钮转可配、本机追加词表贯通两侧、整段子串命中分量。此前 0.4.x 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取、离线存量一次性导入脚本与出口分级收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 边界（锁定）
 
@@ -66,6 +67,8 @@ lib/
   fish/                          fish（dsh/cordis）适配层：把宿主契约与流水格式翻译成内核中立模型
     index.js                    插件契约 apply(ctx)；her_xinhai 工具注册与 execute 分发；受众上下文解析；降级兜底
     config.js                   fish 数据目录路径推导（fishRoot / dshHome）
+    panel.js                    面板后端：回环路由（只读快照 / 写设置覆盖层）、白名单校验、两层合并、只读库状态快照
+    client.js                   面板前端 bundle：设置卡（日常档 / 进阶折叠区 / 只读快照），IIFE 经宿主 ModuleLoader 挂载
     store.js                    落库包装：把 fish 桥接剥壳注入内核 writer
     auto-collect.js             两路自动钩子（压缩落定单补 / 静止轮询兜底），分源开关与停用回收
     ingest/
@@ -126,6 +129,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `recallBoostEnabled` | 反复调取软抬权 | `find` 排序 |
 | `identityBoostEnabled` | 身份类型差异化权重 | `find` 排序 |
 | `coverageDemoteEnabled` | 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤） | `find` 排序 |
+| `phraseBoostEnabled` | 整段子串命中加分：≥3 字连续 CJK 段在正文整段包含（只抬序，不开召回、不进门槛） | `find` 排序 |
 | `usageLogEnabled` | 本地记动作骨架样本（词数 / 命中 / 前 3 分数覆盖 / 点开位次），不存原句与正文 | `find` / `read` 记账；`usage-report` 报文数据 |
 | `usageExportEnabled` | 导出报文才附双字词项；默认关，保守档只给词数与长度 | `usage-report` 报文 `terms` 字段 |
 | `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
@@ -270,6 +274,8 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 - 本包**永久不上 npm、不公开发布或推广**，也不打公开 release 承诺；仅限本地源码自取。需要时把源码 clone 到本地，或手动覆盖旧目录升级，再以 link / junction 挂到 profile 的 `node_modules`；`cordis.patch.yml` 为装配补丁示例。
 - 装好后把 `her_xinhai` 加进 `~/.dsh-fish/config.json` 的 `tools.allow`，工具面才会出现；检索与主人侧归档 / 归类 / 清理 / 诊断动作都在这一个工具里。
 - 起步阈值（出口预算、回声衰减、相关度门槛）可在 patch.yml 的 `config.budget / recall / relevance` 覆盖；自动采集开关与阈值走 `config.autoCollect`（`onCompaction` / `onIdleScan` 默认 false，`idleHours` 默认 6、`scanIntervalMs` 默认 30 分钟、`batchSize` 默认 5）；自动冷存清理走 `config.autoCollect.gc`（`autoGcEnabled` 默认 false，`gcMaxBytesMb` / `gcOlderDays` 默认 0 = 不按该维度清）；缺项或非法值回退内核默认，模板见 `cordis.patch.yml` 注释示例。
+- 可调旋钮分两档：**日常档**（`budget.resultLimit / resultLimitMax / listClip / findClip / refClip / aroundMin / aroundMax / readClip / readPerTurn`、`relevance.minScore / relaxFactor`、`custom.stopSingle / synonyms`）面向调出口密度与召回松紧；**进阶档**（`relevance.fusion` 六分量权重、`relevance.identity` 六档身份权重、`bm25.k1/b`、`phraseIdfFloor`、`coverageDemoteLambda`）面向懂量纲的人，不知道自己在调什么就别动。本机词表 `custom.stopSingle`（追加停用单字）、`custom.synonyms`（追加同义组 `[基准, ...扩展]`）只叠加、不动内置表；追加停用字只影响之后新采集，存量需 refresh 重采。
+- 调参顺序（比推荐数值更可靠）：先看召回够不够（候选数 / 覆盖率 / 漏召位次）→ 进了池却沉底才调排序（权重 / 降权 / 身份压权）→ 最后才动候选池（门槛 / 停用表 / IDF 压制）。数值拿自己库的典型问句跑基准长出来，默认值只是出厂起步值与「宁滥不漏」的立场，不冒充已标定。
 - 各项功能由 `config.features` 下的独立开关控制，**默认全部关闭**；详见下方「功能开关」一节。
 
 ## 离线导入脚本（方案 A，主人本机维护用）
@@ -299,7 +305,7 @@ node scripts/import-all.mjs [选项]
 - 正例放外部 cases 文件：复制 `scripts/bench-cases.example.json` 为 `scripts/bench-cases.json`，逐条填 `query`（怎么问）、`match`（期望命中条目：`{ sessionId }` 或 `{ textIncludes: '独特正文片段' }`）、`note`（可选）。也可用 `--cases <file>` 指定别处的文件。
 
 ```bash
-node scripts/recall-benchmark.mjs [--cases <file.json>] [--report] [--features on|off] [--data-dir <dir>]
+node scripts/recall-benchmark.mjs [--cases <file.json>] [--report] [--features on|off] [--fish-root <dir>] [--data-dir <dir>]
 ```
 
 - **填写约束（影响尺子准不准）**：`query` 写成自然问句或近义改写，**不要把条目原文整句照抄**——照抄自召回会虚高；`textIncludes` 取条目独有片段，别用多条都含的泛词；短应答 / 表情 / 纯标点跳过。
@@ -388,6 +394,7 @@ xinhai:
 | `recallBoostEnabled` | 复现回声：同一条被反复调取，窗口内次数压成软抬权 | 不记、不叠加复现权重 |
 | `identityBoostEnabled` | 身份类型差异化权重（owner / heard / model / auto / plugin 等） | 各身份平权起步 |
 | `coverageDemoteEnabled` | 覆盖率软降权：融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉；cover=1 不打折，纯单字不打折 | 不按覆盖率压序，候选原样排序；只降序不踢池、不进门槛 |
+| `phraseBoostEnabled` | 整段子串命中分量：≥3 字连续 CJK 段在正文整段包含；段不含标点，不跨句假连续；泛段可按 `phraseIdfFloor` 压 | 不算整段命中，连续搭配只靠词面 / trigram |
 
 ### D · 展示出口开关（只影响返回文本，即时生效，不动库）
 
@@ -416,11 +423,14 @@ xinhai:
 - **兜底**：宿主侧受众上下文取不到时保守拒绝并回具体原因，不退化成全库；主人看未归类走单独管理动作。
 - **遗留**：等桥接流水能稳定带出发送人 id（QQ 号 / userId，`entries.userId` 列已预留，当前离线流水取不到留空）后，再从主人 / 外人两档扩成按人分档；昵称只作显示，不作分人依据。
 
-> 底层清洗细则（渠道标签、旧桥包裹拆解、路径占位、引用块占位、think 标签去痕、空白折叠）不外露成开关；要调优先改规则本身。阈值 / 权重（预算、衰减 τ、相关度门槛、BM25 饱和系数、分量融合权重）在样本攒够前不单列开关，走 `budget / recall / relevance` 覆盖链。
+> 底层清洗细则（渠道标签、旧桥包裹拆解、路径占位、引用块占位、think 标签去痕、空白折叠）不外露成开关；要调优先改规则本身。阈值 / 权重按上面两档走 `budget / recall / relevance / custom` 覆盖链：日常档可调出口密度与召回松紧，进阶档权重类不懂别动；样本攒够前默认值只是起步值，不冒充已标定。
 
 ## 测试
 
-`npm test`（`node --test test/`）。
+`npm test`（`node --test test/`）。各模块覆盖与用例口径见 `docs/regression.md`；其中：
+
+- `test/panel.test.mjs`：面板后端——白名单放行 / 焊死项拒收、两层深拼、回环主机校验、覆盖层删键回落、只读快照计数与脱敏、前后端可写路径交叉对齐。
+- `test/client.test.mjs`：面板前端契约——IIFE 注册、factory 产物注入与组件、端点路径、zh/en 字典键一致。
 
 ## 运行要求与测试钩子
 

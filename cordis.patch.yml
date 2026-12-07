@@ -19,12 +19,27 @@
         #   windowMs: 600000
         #   windowMaxChars: 12000
         #   thinking: 2000
+        #   readClip: 160          # read 单条摘录字数
+        #   readPerTurn: 2         # read 每轮先给条数
+        #   resultLimit: 20        # list/find 默认返回条数
+        #   resultLimitMax: 50     # list/find 条数硬顶（limit 也不超过它）
+        #   listClip: 60           # list 目录行摘录字数
+        #   findClip: 120          # find 命中行摘录字数
+        #   refClip: 120           # state 引用行摘录字数
+        #   aroundMin: -1          # read 翻轮方向下限（-1 可带下一轮；0 只本条）
+        #   aroundMax: 2           # read 翻轮方向上限（2 前后两轮都带）
         # recall:
         #   tauDays: 14      # 复现回声衰减 τ（天）
         #   windowTau: 3     # 只数 3τ 窗口内
         # relevance:
         #   minScore: 0.12   # A4 绝对相关度门槛
         #   satK: 1.2        # BM25 饱和变换 K
+        #   weakBand: 1.2    # 压线带上限倍率：score ∈ [minScore, minScore×weakBand) 判「勉强对」
+        #   marginGap: 0.25  # 首末分差拉开阈值：首条与末条分差 ≥ 此值判「首条突出」
+        #   coverageTagFloor: 0.3   # 覆盖率来路标注下限；只标注不过滤
+        #   coverageDemoteLambda: 0.3  # 覆盖率软降权强度（只压排序，不踢池）
+        #   phraseIdfFloor: 0      # 整段子串泛段 IDF 下限（0 = 不压制）
+        #   relaxFactor: 0.6        # 首轮空候选时门槛降到 minScore×此系数；1 = 不放宽
         #   bm25:
         #     k1: 1.5        # 词频饱和（起步值，待标定）
         #     b: 0.75        # 长度归一（起步值，待标定）
@@ -33,6 +48,7 @@
         #     tag: 0.4
         #     recall: 1.0
         #     entity: 0.8
+        #     phrase: 0.6
         #   identity:         # 身份类型起步权重（待标定）
         #     owner: 1.0
         #     heard: 0.95
@@ -56,6 +72,7 @@
         #   recallBoostEnabled: false   # 复现回声抬权分量
         #   identityBoostEnabled: false # 身份类型差异化权重
         #   coverageDemoteEnabled: false # 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤）
+        #   phraseBoostEnabled: false  # 整段子串命中加分分量（连续段整段包含，只抬序，不开召回）
         #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
         #   latencyLineEnabled: false    # 返回末尾本次耗时行
