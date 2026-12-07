@@ -628,6 +628,23 @@ function buildSameTurn(id, texts, cwd = 'C:/x') {
   return parseSession(lines.join('\n'), { id })
 }
 
+function buildSameTurnAssistant(id, texts, cwd = 'C:/x') {
+  const lines = [line({ type: 'session', id, createdAt: TS, cwd, agentPreset: 'desktop', data: {} })]
+  let seq = 1
+  lines.push(line({ type: 'turn/start', seq: seq++, time: TS, data: { turn: 1 } }))
+  lines.push(line({
+    type: 'user/message', seq: seq++, time: TS + 500,
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: '主人一句提问' }] },
+  }))
+  texts.forEach((t, i) => {
+    lines.push(line({
+      type: 'assistant/message', seq: seq++, time: TS + 1000 + i * 1000,
+      data: { turn: 1, message: { content: [{ type: 'text', text: t }] } },
+    }))
+  })
+  return parseSession(lines.join('\n'), { id })
+}
+
 test('list 同轮多条：各自成行；Y5 后行内不再挂轮×N 标记', () => {
   const { db, close } = openDb(join(tmp, 'c2.db'))
   try {
@@ -805,6 +822,31 @@ test('read 时效注：markersEnabled 开仅 model 行挂当时回复标注；ow
     const off = new BudgetTracker(DEFAULTS.budget)
     const resOff = runAction(db, 'read', { entry: modelId }, off, { features: DEFAULTS.features })
     assert.doesNotMatch(resOff.text, /当时的回复/)
+  } finally {
+    close()
+  }
+})
+
+test('read 时效注：同轮多条 model 只第一条挂注，后续不重复', () => {
+  const { db, close } = openDb(join(tmp, 'stamp-dedup.db'))
+  try {
+    ingestSession(db, buildSameTurnAssistant('session-SD', ['模型第一段回复', '模型第二段回复']))
+    const outbound = db
+      .prepare("SELECT entryId FROM entries WHERE sessionId='session-SD' AND role='outbound' ORDER BY seq ASC")
+      .all()
+    assert.equal(outbound.length, 2)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(
+      db, 'read', { entry: outbound[0].entryId, around: 1 }, budget,
+      { features: { ...DEFAULTS.features, markersEnabled: true }, budget: { readPerTurn: 5 } },
+    )
+    const lineOf = (id) => res.text.split('\n').find((l) => l.includes(id))
+    const first = lineOf(outbound[0].entryId)
+    const second = lineOf(outbound[1].entryId)
+    assert.ok(first && second, '两条 model 都应在本轮展开里')
+    assert.match(first, /当时的回复，不代表仍成立；结论以当前为准/)
+    assert.doesNotMatch(second, /当时的回复/)
+    assert.equal((res.text.match(/当时的回复/g) || []).length, 1)
   } finally {
     close()
   }
