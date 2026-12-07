@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
-import { runAction, hitVerdict, weakTag } from '../lib/core/recall/actions.js'
+import { runAction, hitVerdict, weakTag, originTag } from '../lib/core/recall/actions.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -235,10 +235,16 @@ test('find 出口分级：多条位次进括号 + 三数分开；单条无旁证
   }
 })
 
-test('命中分布三档结论：唯一一条无旁证 / 首末拉开突出 / 首尾挤在一起接近', () => {
+test('命中分布结论：唯一一条无旁证 / 首末拉开突出 / 首尾挤在一起接近；首条低覆盖前置「没对上大半」', () => {
   assert.match(hitVerdict({ total: 1, topScore: 0.3, tailScore: 0.3 }, 0.25), /只有一条够上，无旁证/)
   assert.match(hitVerdict({ total: 2, topScore: 0.99, tailScore: 0.41 }, 0.25), /首条突出/)
   assert.match(hitVerdict({ total: 2, topScore: 0.99, tailScore: 0.98 }, 0.25), /多条接近/)
+  // 首条覆盖率 1/5=0.2 低于下限，分差再大也不夸突出
+  const low = { total: 2, topScore: 0.99, tailScore: 0.41, hits: [{ baseHits: 1, queryTermN: 5 }] }
+  assert.match(hitVerdict(low, 0.25, 0.3), /没对上大半/)
+  // 首条覆盖率 4/5 达标 → 仍走突出档
+  const ok = { total: 2, topScore: 0.99, tailScore: 0.41, hits: [{ baseHits: 4, queryTermN: 5 }] }
+  assert.match(hitVerdict(ok, 0.25, 0.3), /首条突出/)
 })
 
 test('压线弱标：门槛窄带内挂「勉强对」；高出不带；放宽轮（未过门槛）行内不重复标', () => {
@@ -247,6 +253,20 @@ test('压线弱标：门槛窄带内挂「勉强对」；高出不带；放宽�
   assert.equal(weakTag({ score: 0.13 }, minScore, weakBand), '[勉强对]')
   assert.equal(weakTag({ score: 0.3 }, minScore, weakBand), '')
   assert.equal(weakTag({ score: 0.1 }, minScore, weakBand), '')
+})
+
+test('覆盖率来路句：低覆盖才挂百分比；原词零命中靠扩展标扩展，达标 / 无词不挂', () => {
+  const floor = 0.3
+  // 4/5 达标 → 不挂
+  assert.equal(originTag({ baseHits: 4, synHits: 0, queryTermN: 5 }, floor), '')
+  // 1/5=20% 低覆盖、不靠扩展 → 挂百分比
+  assert.equal(originTag({ baseHits: 1, synHits: 0, queryTermN: 5 }, floor), '对上 20%')
+  // 0/5 全靠同义词扩展 → 标扩展词对上
+  assert.equal(originTag({ baseHits: 0, synHits: 2, queryTermN: 5 }, floor), '对上 0%，靠扩展词对上')
+  // 1/3 ≈ 0.333 达标 → 不挂
+  assert.equal(originTag({ baseHits: 1, synHits: 0, queryTermN: 3 }, floor), '')
+  // 无查询词 → 不挂
+  assert.equal(originTag({ baseHits: 0, synHits: 0, queryTermN: 0 }, floor), '')
 })
 
 test('list 预算耗尽：截断时出口补截断提示（Y8）', () => {

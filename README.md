@@ -2,6 +2,14 @@
 
 fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQLite 帧库、词法召回两步式动作面。检索取向命中优先于速度：先求一次对上、一次多给几条与上下文，不为压耗时砍候选或收紧门槛；想不起事时重试两次不成便放弃（不可逆），一次多给几条成本低于换词重试，速度等库规模上来再按实测调。
 
+## 引路
+
+- **这是什么**：fish 旁路长期记忆归档与检索补充层——离线副本隔离采集，存本机 SQLite 帧库，词法召回；记不清原话、只记得大意时先给短摘录，需要再展开原文。
+- **怎么取用**：源码放本地，以 link / junction 挂到 profile 的 `node_modules`，装配示例见 `cordis.patch.yml`；需 Node ≥ 22.5，零第三方依赖。所有功能开关出厂默认全关，逐项显式打开。
+- **标定尺子**：`node scripts/recall-benchmark.mjs --cases <文件> --report`，独立命令行跑 Recall@1/@3/@5，只读帧库、可出脱敏报文；正例样例见 `scripts/bench-cases.example.json`。
+- **隐私**：记忆只存本机，不联网、不自动上报；导出报文不带原句 / 正文 / 条目 id / 会话 id / 路径 / 昵称；匿名 id 为随机 UUID，对不上真实身份。详见下方「使用数据与隐私」。
+- **立场**：不上 npm、不打公开 release，仅源码本地自取；详见下方「装配」。
+
 ## 版本更新
 
 当前 **0.4.3**（2026-12-07）：model 旧回复时效注同段去重（同轮多条 model 只第一条挂注）；0.4.2 新增离线存量一次性导入脚本（方案 A，命令行直调，不进工具面、不挂自动钩子）；0.4.1 含思考过程隔离标注与 model 旧回复时效注；此前 0.4.0 含 gc 冷存清理、diag 诊断口、库统计缓存、受众门、思考原文按需调取与出口文案收口。逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
@@ -45,7 +53,9 @@ lib/
       pairs.js                   检索侧纯数据表：同义改述对、人称消权词表、人称翻转对
       search.js                  召回候选投影 SQL 与候选对象拼装
       score.js                   BM25 + 各分量融合打分与排序
-      actions.js                 动作面出口拼装（list/find/read/state/orphans/reassign/collect/gc/diag）、预算截断、规模行、痕迹行
+      actions.js                 动作面出口拼装（list/find/read/state/orphans/reassign/collect/gc/diag/usage-report）、预算截断、规模行、痕迹行
+      benchmark.js               Recall@K 基准框架：cases 归一校验、正例匹配、逐条位次、多档 Recall 与位次分布、脱敏报文聚合（纯函数，只读）
+      usage.js                   标定样本：匿名 visitor id、骨架记账、换词轨迹归组、read 位次回挂、脱敏报文聚合
       gc.js                      冷存清理候选计划 / 级联删库条目 / 只读诊断信息（N8/N4/N5），路径由适配层传入，不绑宿主
       audience.js                受众门底座：场景二分类、身份可见矩阵、条目可见性、前置门拒由
       recall.js                  复现回声（B1）：滑动窗口内反复调取抬权，持久化 recalls 表
@@ -115,6 +125,9 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `entityBoostEnabled` | 实体命中加分 | `find` 排序 |
 | `recallBoostEnabled` | 反复调取软抬权 | `find` 排序 |
 | `identityBoostEnabled` | 身份类型差异化权重 | `find` 排序 |
+| `coverageDemoteEnabled` | 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤） | `find` 排序 |
+| `usageLogEnabled` | 本地记动作骨架样本（词数 / 命中 / 前 3 分数覆盖 / 点开位次），不存原句与正文 | `find` / `read` 记账；`usage-report` 报文数据 |
+| `usageExportEnabled` | 导出报文才附双字词项；默认关，保守档只给词数与长度 | `usage-report` 报文 `terms` 字段 |
 | `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
 | `toolTraceLineEnabled` | `read` 末尾挂「本轮工具：…」行 | `read` 出口 |
 | `latencyLineEnabled` | 返回末尾挂耗时行 | 全部动作出口 |
@@ -127,7 +140,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | action | 用途 | 主要入参 | 出口概要 |
 | --- | --- | --- | --- |
 | `list` | 列当前工作区目录下的归档条目，按日期排 | `since` / `until`（日期范围）、`offset`（分页）、`limit`（条数） | 每条一行摘录，末尾挂规模行 |
-| `find` | 按词或一句大意定位相关条目，只给短摘录 | `query`、`detail`（附调试分数）、`limit`、`offset` | 开头一句命中结论，条目位次进括号；尾行命中 M；候选 K（未列全标显出 N、余 X 与下一偏移）；零命中回换词引导 |
+| `find` | 按词或一句大意定位相关条目，只给短摘录 | `query`、`detail`（附调试分数）、`limit`、`offset` | 开头一句命中结论，条目位次进括号；低覆盖条目挂覆盖率来路句；尾行命中 M；候选 K（未列全标显出 N、余 X 与下一偏移）；零命中回换词引导 |
 | `state` | 不传 `entry` 回当前作用域总览规模；传 `entry` 回该条侧车与元信息 | `entry`、`session` | 总览规模行，或逐条元信息 |
 | `read` | 取某条原文，`around` 翻相邻轮上下文；`thinking:true` 回捞本条思考原文（受 `thinkingReadEnabled` 闸） | `entry`、`session`、`around`、`thinking` | 标题头 + 分轮块 + 翻轮指引 / 截断提示；带 `thinking:true` 才附思考原文块 |
 
@@ -140,6 +153,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | `collect` | 手动把 fish 流水归档进帧库（全量或按 session 单补） | `session`、`batchSize`、`offset`、`refresh` | 进度行 + 统计汇总 + 剩余 / 完成行 |
 | `gc` | 清冷存副本；默认 dry-run 只出预览，`confirm:true` 才真删；`withEntries:true` 才连带删库条目（不可恢复） | `session`、`olderThan`、`maxBytesMb`、`withEntries`、`confirm`、`vacuum` | 预览候选 + 释放预估 + 旧条目提醒；真删后报份数 / 释放 / 连带条目数 |
 | `diag` | 只读诊断：路径存在性、库规模、开关状态、降级原因 | 无必填入参 | 路径行 / 库规模行 / 开关逐行 / 降级原因；不泄 userId |
+| `usage-report` | 导出脱敏标定报文（只读聚合，不联网、不写文件）；供阈值 / 降权 / 泛词表校准 | 无必填入参 | JSON 报文：匿名 id、库规模画像、按换词序列归组的骨架轮次；词项是否附出受 `usageExportEnabled` 闸 |
 
 ### 通用参数
 
@@ -222,9 +236,10 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 | --- | --- |
 | `（N 条[，壳 M][ · 日期范围]）` | 有命中时的短规模行；`state` 总览另附隔壁计数 |
 | `；隔壁 K 条（正文 a / 壳 b），不参与检索` | 跨工作区墙的归档条数，日常 list/find 不铺，仅总览展开 |
-| `只有一条够上，无旁证。` / `首条突出。` / `多条接近，词偏泛。` | `find` 命中分布三档结论（主判断，一行）：单条无旁证、首末拉开突出、首尾挤在一起偏泛；锚点分数留 `detail` |
+| `没对上大半。` / `只有一条够上，无旁证。` / `首条突出。` / `多条接近，词偏泛。` | `find` 命中分布结论（主判断，一行）：首条覆盖率低于下限先判「没对上大半」，不再夸突出；其余按单条无旁证、首末拉开、首尾挤在一起分档；锚点分数留 `detail` |
 | `(entryId · #k)` | `find` 多条命中时位次并进条目括号（从 1 起，含分页 offset）；单条命中不挂 |
 | `[勉强对]` | 过了严格门槛但贴线的弱证据条目；放宽轮召回的弱条目不在此行内重复标，由尾行「已放宽」集合级覆盖 |
+| `对上 x%[，靠扩展词对上]` | 条目级覆盖率来路句：覆盖率（命中原查询双字词 ÷ 查询双字词数）低于下限（起步 0.3）才挂，读数取整百分比；原词零命中、靠同义词扩展对上才补「靠扩展词对上」。只标注不过滤，达标 / 纯单字查询不挂；括号内不重复挂覆盖率 |
 | `（命中 M；候选 K）` / `（显出 N / 命中 M；候选 K[，余 X（offset 下一偏移）][，已放宽]）` | `find` 尾行三数各管一件事：M=过门槛折叠后命中总数，K=门槛前倒排沾边候选数；列出条数与 M 齐平时不显「显出 N」，未列全（M>N）才标显出 N 并附「余 X」与下一偏移（= 本次 offset + 已显出条数），续跑带上；放宽门槛二次召回时标「已放宽」 |
 | `（本目录无归档…）` / `（库内无归档）` | 当前目录无归档 / 全库为空 |
 
@@ -278,6 +293,50 @@ node scripts/import-all.mjs [选项]
 
 - 单份会话失败不中断整轮，错误列在输出末尾；枚举 / 开库失败退出码 1。离线脚本不走宿主 `features` 配置，管线档位由 `--features` 显式指定。
 
+## 召回率基准（Recall@K，标定用尺子）
+
+- 阈值 / 降权系数 / 泛词表标定前，先有一把尺子：查询 + 期望条目逐条标注，看期望条目进没进前 K。**独立命令行跑**，不依赖 FRSH 宿主运行时，只读帧库、不写库、不改本体。
+- 正例放外部 cases 文件：复制 `scripts/bench-cases.example.json` 为 `scripts/bench-cases.json`，逐条填 `query`（怎么问）、`match`（期望命中条目：`{ sessionId }` 或 `{ textIncludes: '独特正文片段' }`）、`note`（可选）。也可用 `--cases <file>` 指定别处的文件。
+
+```bash
+node scripts/recall-benchmark.mjs [--cases <file.json>] [--report] [--features on|off] [--data-dir <dir>]
+```
+
+- **填写约束（影响尺子准不准）**：`query` 写成自然问句或近义改写，**不要把条目原文整句照抄**——照抄自召回会虚高；`textIncludes` 取条目独有片段，别用多条都含的泛词；短应答 / 表情 / 纯标点跳过。
+- 输出两档：不带 `--report` 在本机打印逐条明细（含查询句，仅供本人回看）；带 `--report` 只出脱敏 JSON 报文——序号 / 位次 / 命中 + Recall@1/@3/@5 + 位次分布，剥查询句、备注、正文片段、会话 id 与路径，报文头部附 privacy 说明。
+- 框架逻辑见 `lib/core/recall/benchmark.js`（`normalizeCases` / `runBenchmark` / `summarize` / `buildReport`），夹具自检见 `test/recall-benchmark.test.mjs`。
+- **口径局限**：正例来自自己的库，属于自库自证，词面召回偏乐观；换说法 / 真实口语相关性测不到，严格 Recall 仍需真人 query 正例对照。
+
+## 使用数据与隐私（标定样本）
+
+心海可在本地记一份**动作骨架样本**，用来校准检索阈值、降权系数与泛词表。这套口径隐私优先：**只收数字和结构，不碰记忆正文，也不识别本人**。装配 / 分发给他人前，请先把这一节知情说明读给对方。
+
+**本地记什么**（`usageLogEnabled` 开才写，落 `usage_samples` 表，仍在本机帧库内）：
+
+- 一次 `find` 的骨架：查询词数、去重双字词表长度、命中数、候选数、前 3 条的相对位次 / 分数 / 覆盖率、本次耗时；
+- 一次 `read` 回挂：点开的是最近一次 `find` 的第几位（相对位次，不带条目身份）；
+- 同一次换词序列用 `trace_id` 串起：短时窗（起步 10 分钟）内连续查询归同一组，轮次递增；超时另开新组。
+
+**一律不记、不导出**：
+
+- 查询原句——原句只留在本机 `query_log` 供本人回看，不进样本表、不进报文；
+- 记忆正文、条目 `entryId`、会话 `sessionId`、目录路径、昵称 / userId、思考内容；
+- 条目身份到位次的映射只放进程内存（`entryId → 位次`），不落库，进程重启即失。
+
+**匿名标识**：
+
+- 报文里的 `visitorId` 是首启时随机生成的 UUID，存在本机 `meta` 表；不用昵称、userId 或目录路径做哈希（短哈希易枚举反推），也不可逆推出是谁；清库、换机即换新 id。
+- 同一个人的多次查询靠这个稳定随机 id + 轮次序号对齐换词序列，但对齐不出真实身份。
+
+**导出报文**（`usage-report`，主人侧动作，外人侧被管理门拦住）：
+
+- 只读聚合，**不联网、不自动上报、不写文件**；报文在工具结果里以 JSON 给出，由主人自行决定是否发出。
+- 报文结构：`schema`、导出时间、匿名 `visitorId`、库规模画像（条目数 / 会话数 / 日期跨度，计数非身份）、按 `traceId` 归组的各轮骨架；头部附 `privacy` 说明段。
+- 双字词项默认**不附出**；仅 `usageExportEnabled` 开时，报文轮次里才带双字词（词项仍可能带出话题线索，保守档保持关闭）。
+- 动作只是弱标签：点开 ≈ 相关，没点开 ≠ 不相关（可能只是没耐心）；线上动作推不出「正确答案是谁」，严格 Recall@3 正例仍靠离线基准集逐条对照。
+
+**存哪 / 怎么清**：样本与帧库同在本机 `frames.db`；删除帧库（清库重建）即一并清除，没有独立远端副本。两个开关出厂默认全关。
+
 ## 功能开关（默认全关，由主人选择）
 
 心海把入口、入库管线、召回打分拆成独立布尔开关，**出厂默认一个都不开**。插件与装配者不替主人决定：装到新主人处时，先由主人确认要启用哪几项，再在配置里逐项置 `true`（认 `true` / `'true'`，其余值回退关闭）。配置可平铺，也可包一层 `xinhai`。开关缺省值定义在内核 `lib/core/config.js`（`DEFAULTS.features`），装配注释模板见 `cordis.patch.yml`。
@@ -290,6 +349,8 @@ xinhai:
     collectEnabled: false     # 自动采集钩子（手动归档并入 her_xinhai 的 collect 动作）
     audienceGateEnabled: false # 受众门：群聊外人侧仅当前群 heard 可见；离线自用可不开
     entitiesEnabled: true      # 规则实体抽取入 entities 表
+    usageLogEnabled: false     # 本地记脱敏动作骨架样本（不存原句 / 正文 / 身份）
+    usageExportEnabled: false  # usage-report 报文附双字词项；默认关，只给词数与长度
   autoCollect:
     onCompaction: false
     onIdleScan: false
@@ -326,6 +387,7 @@ xinhai:
 | `entityBoostEnabled` | 实体命中加分分量 | 打分不含实体分量，纯靠词面 |
 | `recallBoostEnabled` | 复现回声：同一条被反复调取，窗口内次数压成软抬权 | 不记、不叠加复现权重 |
 | `identityBoostEnabled` | 身份类型差异化权重（owner / heard / model / auto / plugin 等） | 各身份平权起步 |
+| `coverageDemoteEnabled` | 覆盖率软降权：融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉；cover=1 不打折，纯单字不打折 | 不按覆盖率压序，候选原样排序；只降序不踢池、不进门槛 |
 
 ### D · 展示出口开关（只影响返回文本，即时生效，不动库）
 
@@ -335,6 +397,13 @@ xinhai:
 | `toolTraceLineEnabled` | read 每轮正文末尾「本轮工具：…」痕迹行 | 出口不显工具行；与 B 档 `toolTraceEnabled` 区分：那是入库记不记，这是出口显不显 |
 | `latencyLineEnabled` | 返回末尾一行本次耗时 | 不显耗时行（耗时仍记进查询日志） |
 | `thinkingReadEnabled` | `read` 带 `thinking:true` 时从该会话冷存回捞本条思考原文，走 thinking 独立额度截断；`state` 只挂回捞提示 | read / state 仍只给字数元信息，不回原文；与 B 档 `thinkingColdEnabled` 区分：那是入库落不落副本，这是出口显不显 |
+
+### E · 标定样本开关（只落脱敏骨架，不存原句 / 正文 / 身份）
+
+| 开关 | 对应功能 | 关闭后 |
+| --- | --- | --- |
+| `usageLogEnabled` | 本地把 `find` / `read` 的骨架数字写入 `usage_samples`：词数、去重词长、命中 / 候选数、前 3 分数与覆盖率、点开位次、耗时；同序列按时间窗归组 | 不记任何动作样本；`usage-report` 报文为空 |
+| `usageExportEnabled` | `usage-report` 报文轮次附双字词项 | 报文只给词数与词表长度，不带具体词项（保守档） |
 
 ### 受众门口径（`audienceGateEnabled` 开启后生效）
 

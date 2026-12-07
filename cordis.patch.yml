@@ -55,10 +55,13 @@
         #   entityBoostEnabled: false   # 实体命中加分分量
         #   recallBoostEnabled: false   # 复现回声抬权分量
         #   identityBoostEnabled: false # 身份类型差异化权重
+        #   coverageDemoteEnabled: false # 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤）
         #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
         #   latencyLineEnabled: false    # 返回末尾本次耗时行
         #   thinkingReadEnabled: false   # read 按需展开调取本条思考原文（与 thinkingColdEnabled 独立；state 不摊开原文）
+        #   usageLogEnabled: false       # 本地记脱敏动作骨架样本（词数 / 命中 / 位次 / 耗时），不存原句 / 正文 / 身份
+        #   usageExportEnabled: false    # usage-report 报文附双字词项；默认关，只给词数与长度
 
         # 归簇回填延迟（毫秒）：开库后延迟一次性触发，不挡首查；仅调谐用，非功能开关。
         # reclusterDelayMs: 1500

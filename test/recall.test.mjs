@@ -253,3 +253,46 @@ test('分量归一：融合分与归一分量落在 0–1 区间', () => {
     assert.ok(h.entityN >= 0 && h.entityN <= 1, `entity 归一越界`)
   }
 })
+
+test('覆盖率软降权：低覆盖条目开后排序下沉，高覆盖几乎不折；只压序不踢池', () => {
+  const demote = openDb(join(tmp, 'demote.db'))
+  try {
+    const TS = 1733452800000
+    const line = (o) => JSON.stringify(o)
+    const strong = [
+      line({ type: 'session', id: 'session-STRONG', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '星图环带结构都记下了' }] } }),
+    ].join('\n')
+    const weak = [
+      line({ type: 'session', id: 'session-WEAK', createdAt: TS + 3000, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS + 3000, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 4000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '屏幕亮度调到最高' }] } }),
+    ].join('\n')
+    ingestSession(demote.db, parseSession(strong, { id: 'session-STRONG' }))
+    ingestSession(demote.db, parseSession(weak, { id: 'session-WEAK' }))
+
+    const q = '星图环带结构亮度'
+    const off = search(demote.db, q, { features: DEFAULTS.features, minScore: 0 })
+    const on = search(demote.db, q, {
+      features: { ...DEFAULTS.features, coverageDemoteEnabled: true },
+      minScore: 0,
+    })
+    const pick = (r, frag) => r.hits.find((h) => h.textNorm.includes(frag))
+    const weakOff = pick(off, '亮度')
+    const weakOn = pick(on, '亮度')
+    const strongOff = pick(off, '星图')
+    const strongOn = pick(on, '星图')
+    assert.ok(weakOff && weakOn && strongOff && strongOn, '两条都应在候选池（不过滤）')
+    // 低覆盖条目开降权后分数被压低；候选仍在池里。
+    assert.ok(weakOn.score < weakOff.score, '低覆盖条目降权后分数应下降')
+    // 高覆盖条目折扣因子接近 1，降幅明显小于低覆盖条目。
+    const weakRatio = weakOn.score / weakOff.score
+    const strongRatio = strongOn.score / strongOff.score
+    assert.ok(strongRatio > weakRatio, '高覆盖条目降幅应小于低覆盖条目')
+    // cover 字段透出，供来路句 / 调试。
+    assert.ok(typeof weakOn.cover === 'number' && weakOn.cover >= 0 && weakOn.cover <= 1)
+  } finally {
+    demote.close()
+  }
+})
