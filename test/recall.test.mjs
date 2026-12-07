@@ -363,3 +363,15 @@ test('整段子串：连续段命中给 phrase 加成，被标点隔开的散词
     ph.close()
   }
 })
+
+test('分段计时：返回六段非负毫秒；空候选查询也带齐段', () => {
+  const hit = search(db, '星图环带')
+  for (const key of ['query', 'recall', 'stats', 'features', 'score', 'rank']) {
+    assert.ok(Number.isInteger(hit.timings[key]), `缺计时段 ${key}`)
+    assert.ok(hit.timings[key] >= 0, `段 ${key} 为负`)
+  }
+  const empty = search(db, '紫晶螺旋欧米伽矩阵')
+  for (const key of ['query', 'recall', 'stats', 'features', 'score', 'rank']) {
+    assert.ok(Number.isInteger(empty.timings[key]) && empty.timings[key] >= 0, `空查询缺段 ${key}`)
+  }
+})

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, name, featFingerprint } from '../lib/fish/index.js'
+import { apply, name, featFingerprint, timingFingerprint } from '../lib/fish/index.js'
 import { openDb } from '../lib/core/db.js'
 import { DEFAULTS, resolveConfig, ALL_FEATURES_ON } from '../lib/core/config.js'
 
@@ -258,4 +258,13 @@ test('查询日志指纹：带版本号，打分分量按开关出 1/0；全关�
   assert.match(off, /phrase=0,entity=0,ident=0,recall=0,cover=0/)
   const on = featFingerprint(ALL_FEATURES_ON)
   assert.match(on, /phrase=1,entity=1,ident=1,recall=1,cover=1/)
+})
+
+test('分段计时指纹：六段毫秒出串，缺结果落空串，非有限值落 0', () => {
+  const t = timingFingerprint({ query: 1, recall: 2.7, stats: 0, features: 3, score: 4, rank: 1 })
+  assert.equal(t, 'q=1,r=2,s=0,f=3,sc=4,k=1')
+  assert.equal(timingFingerprint(undefined), '')
+  assert.equal(timingFingerprint(null), '')
+  const nan = timingFingerprint({ query: NaN, recall: undefined, stats: 0, features: 0, score: 0, rank: 0 })
+  assert.match(nan, /q=0,r=0/)
 })

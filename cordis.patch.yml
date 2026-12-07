@@ -68,6 +68,7 @@
         #   clusterEnabled: false       # 完全重复条目归簇 + 同簇折叠
         #   trivialFilterEnabled: false # 短应答 / 表情 / 标点条剔除
         #   bridgeUnwrapEnabled: false  # 群聊桥接信封剥壳、拆说话人
+        #   bridgeIdAttachEnabled: false # 采集时可选回挂桥本地历史里的发送者号；历史缺失/对不上留空，不构成依赖
         #   entityBoostEnabled: false   # 实体命中加分分量
         #   recallBoostEnabled: false   # 复现回声抬权分量
         #   identityBoostEnabled: false # 身份类型差异化权重
