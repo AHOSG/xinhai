@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
-import { runAction } from '../lib/core/recall/actions.js'
+import { runAction, hitVerdict, weakTag } from '../lib/core/recall/actions.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -199,6 +199,54 @@ test('find 零命中：回一行换词引导（Y9），不自动拼近义词', (
   } finally {
     close()
   }
+})
+
+test('find 出口分级：多条位次进括号 + 三数分开；单条无旁证；零命中带 0；余条提示翻页', () => {
+  const { db, close } = openDb(join(tmp, 'p3.db'))
+  try {
+    seed(db)
+    const multi = runAction(db, 'find', { query: '环带' }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(multi.total, 2)
+    assert.ok(typeof multi.totalCandidates === 'number')
+    assert.match(multi.text, /多条接近/)
+    assert.match(multi.text, /· #1/)
+    assert.match(multi.text, /· #2/)
+    assert.match(multi.text, /命中 2；候选 2/)
+    assert.doesNotMatch(multi.text, /显出/)
+
+    const single = runAction(db, 'find', { query: '米饭' }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(single.total, 1)
+    assert.match(single.text, /只有一条够上，无旁证/)
+    assert.doesNotMatch(single.text, /· #\d+/)
+    assert.match(single.text, /命中 1；候选 1/)
+    assert.doesNotMatch(single.text, /显出/)
+
+    const none = runAction(db, 'find', { query: '量子拓扑叠层反应堆' }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(none.total, 0)
+    assert.match(none.text, /候选 0/)
+    assert.doesNotMatch(none.text, /显出|命中 0/)
+
+    const paged = runAction(db, 'find', { query: '环带', limit: 1 }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(paged.total, 2)
+    assert.match(paged.text, /显出 1 \/ 命中 2；候选 2/)
+    assert.match(paged.text, /余 1/)
+  } finally {
+    close()
+  }
+})
+
+test('命中分布三档结论：唯一一条无旁证 / 首末拉开突出 / 首尾挤在一起接近', () => {
+  assert.match(hitVerdict({ total: 1, topScore: 0.3, tailScore: 0.3 }, 0.25), /只有一条够上，无旁证/)
+  assert.match(hitVerdict({ total: 2, topScore: 0.99, tailScore: 0.41 }, 0.25), /首条突出/)
+  assert.match(hitVerdict({ total: 2, topScore: 0.99, tailScore: 0.98 }, 0.25), /多条接近/)
+})
+
+test('压线弱标：门槛窄带内挂「勉强对」；高出不带；放宽轮（未过门槛）行内不重复标', () => {
+  const minScore = 0.12
+  const weakBand = 1.2
+  assert.equal(weakTag({ score: 0.13 }, minScore, weakBand), '[勉强对]')
+  assert.equal(weakTag({ score: 0.3 }, minScore, weakBand), '')
+  assert.equal(weakTag({ score: 0.1 }, minScore, weakBand), '')
 })
 
 test('list 预算耗尽：截断时出口补截断提示（Y8）', () => {
