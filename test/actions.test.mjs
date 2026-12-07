@@ -180,8 +180,8 @@ test('find 空结果：回一行库规模（条数 + 日期范围），分清「
     const res = runAction(db, 'find', { query: '量子拓扑叠层反应堆' }, budget)
     assert.ok(res.ok)
     assert.equal(res.hits.length, 0)
-    assert.match(res.text, /库内 \d+ 条/)
-    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+    assert.match(res.text, /（\d+ 条/)
+    assert.match(res.text, /\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
   } finally {
     close()
   }
@@ -229,7 +229,7 @@ test('find 出口分级：多条位次进括号 + 三数分开；单条无旁证
     const paged = runAction(db, 'find', { query: '环带', limit: 1 }, new BudgetTracker(DEFAULTS.budget))
     assert.equal(paged.total, 2)
     assert.match(paged.text, /显出 1 \/ 命中 2；候选 2/)
-    assert.match(paged.text, /余 1/)
+    assert.match(paged.text, /余 1（offset 1）/)
   } finally {
     close()
   }
@@ -269,7 +269,7 @@ test('find 空库：提示还没有归档条目，不报规模日期范围', () 
     const res = runAction(db, 'find', { query: '随便查查' }, budget)
     assert.ok(res.ok)
     assert.equal(res.hits.length, 0)
-    assert.match(res.text, /库内还没有归档条目/)
+    assert.match(res.text, /库内无归档/)
   } finally {
     close()
   }
@@ -283,8 +283,8 @@ test('find 有命中：结果末尾也挂库规模行，避免把小库的命中
     const res = runAction(db, 'find', { query: '星图环带' }, budget)
     assert.ok(res.ok)
     assert.ok(res.hits.length > 0)
-    assert.match(res.text, /库内 \d+ 条/)
-    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+    assert.match(res.text, /（\d+ 条/)
+    assert.match(res.text, /\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
   } finally {
     close()
   }
@@ -297,8 +297,8 @@ test('list 有命中：目录末尾也挂库规模行', () => {
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', {}, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 \d+ 条/)
-    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+    assert.match(res.text, /（\d+ 条/)
+    assert.match(res.text, /\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
   } finally {
     close()
   }
@@ -311,8 +311,8 @@ test('state 不传 entry：回当前作用域总览规模，不再报「需要 e
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'state', {}, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 \d+ 条/)
-    assert.match(res.text, /覆盖 \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
+    assert.match(res.text, /（\d+ 条/)
+    assert.match(res.text, /\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/)
   } finally {
     close()
   }
@@ -324,7 +324,7 @@ test('state 无 entry 空库：提示还没有归档条目', () => {
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'state', {}, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内还没有归档条目/)
+    assert.match(res.text, /库内无归档/)
   } finally {
     close()
   }
@@ -523,10 +523,10 @@ test('规模行：有命中 list 不铺隔壁；state 总览仍列出隔壁条�
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', { cwd: 'C:/x' }, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 2 条/)
-    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+    assert.match(res.text, /（2 条/)
+    assert.doesNotMatch(res.text, /隔壁/)
     const st = runAction(db, 'state', { cwd: 'C:/x' }, budget)
-    assert.match(st.text, /隔壁\/路过归档 2 条，不参与检索/)
+    assert.match(st.text, /隔壁 2 条，不参与检索/)
   } finally {
     close()
   }
@@ -539,8 +539,8 @@ test('规模行：同工作区被 session 收窄的条目不算隔壁，不出�
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', { session: 'session-A' }, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 2 条/)
-    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+    assert.match(res.text, /（2 条/)
+    assert.doesNotMatch(res.text, /隔壁/)
   } finally {
     close()
   }
@@ -553,8 +553,8 @@ test('规模行：allWorkspaces 跨区时不出现隔壁附注', () => {
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', { allWorkspaces: true }, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 4 条/)
-    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+    assert.match(res.text, /（4 条/)
+    assert.doesNotMatch(res.text, /隔壁/)
   } finally {
     close()
   }
@@ -567,8 +567,8 @@ test('规模行：当前作用域为空但全库有归档时，仍标出隔壁�
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', { cwd: 'C:/zz' }, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /当前作用域库内没有归档条目/)
-    assert.match(res.text, /隔壁\/路过归档 4 条，不参与检索/)
+    assert.match(res.text, /本目录无归档/)
+    assert.match(res.text, /隔壁 4 条，不参与检索/)
   } finally {
     close()
   }
@@ -583,11 +583,11 @@ test('规模行：隔壁计数双列正文与思考空壳，壳不混进正文',
     const budget = new BudgetTracker(DEFAULTS.budget)
     const res = runAction(db, 'list', { cwd: 'C:/x' }, budget)
     assert.ok(res.ok)
-    assert.match(res.text, /库内 2 条/)
-    assert.doesNotMatch(res.text, /隔壁\/路过归档/)
+    assert.match(res.text, /（2 条/)
+    assert.doesNotMatch(res.text, /隔壁/)
     // 隔壁 C:/y：正常会话 2 正文 + 壳会话 user 1 正文 + assistant 1 壳 → 正文 3、壳 1、总数 4；双列只在 state 总览展开
     const st = runAction(db, 'state', { cwd: 'C:/x' }, budget)
-    assert.match(st.text, /隔壁\/路过归档 4 条（正文 3，思考空壳 1），不参与检索/)
+    assert.match(st.text, /隔壁 4 条（正文 3 \/ 壳 1），不参与检索/)
   } finally {
     close()
   }
