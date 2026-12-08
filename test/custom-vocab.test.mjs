@@ -38,7 +38,8 @@ test('内置同义组：由来 / 取名 动作词互相扩展', () => {
   const origin = prepareQuery('名字由来')
   assert.ok(origin.expansions.some((e) => e.term === '来历'), '「由来」扩展出「来历」')
   const name = prepareQuery('取名')
-  assert.ok(name.expansions.some((e) => e.term === '拆出'), '「取名」扩展出「拆出」')
+  assert.ok(name.expansions.some((e) => e.term === '起名'), '「取名」扩展出「起名」')
+  assert.ok(!name.expansions.some((e) => e.term === '拆出'), '「拆出」已剔出取名组，不再扩展')
 })
 
 test('配置解析：停用表只收单字，同义组 / 别名组至少两词，去空去重', () => {

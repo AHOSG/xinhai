@@ -8,9 +8,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULTS, resolveConfig } from '../lib/core/config.js'
 import {
-  FileStore, deepMerge, isAllowedPath, isAdmitted, buildState, pkg,
+  FileStore, deepMerge, isAllowedPath, isAdmitted, buildState, pkg, VERSION,
 } from '../lib/fish/panel.js'
 import { resolvePaths } from '../lib/fish/config.js'
+
+test('VERSION：读到根 package.json 版本，不回退 0.0.0', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(VERSION, manifest.version)
+  assert.notEqual(VERSION, '0.0.0')
+})
 
 test('白名单：日常档 / 进阶档可写，焊死项与路径键拒收', () => {
   assert.equal(isAllowedPath('features.recallEnabled'), true)

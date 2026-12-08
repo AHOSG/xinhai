@@ -78,7 +78,7 @@ test('无关查询：返回空，不硬凑候选', () => {
   assert.equal(result.hits.length, 0)
 })
 
-test('同义扩展：午饭 经「吃饭」同义组命中会话 B', () => {
+test('语境相关扩展：午饭 经 B 档弱扩展对上「吃饭」会话 B', () => {
   const result = search(db, '午饭')
   assert.ok(result.hits.length > 0)
   assert.ok(result.hits.some((h) => h.sessionId === 'session-B'))

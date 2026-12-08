@@ -50,9 +50,18 @@ after(() => {
  */
 const CASES = [
   { query: '星图环带', match: { sessionId: 'session-A' }, note: '词面强匹配' },
-  { query: '午饭', match: { sessionId: 'session-B' }, note: '经同义组对上「吃饭」' },
+  { query: '午饭', match: { sessionId: 'session-B' }, note: '语境相关档对上「吃饭」' },
   { query: '剑来', match: { sessionId: 'session-C' }, note: '作品名实体' },
   { query: '量子灯塔', match: { sessionId: 'session-D' }, note: '专有名词' },
+]
+
+/**
+ * 难例组（T-14）：近义 / 口语 paraphrase，丢部分实词后可能召不回。
+ * 只跑框架出位次，不硬断言进前 3、不据此调参；真机尺子上观察这类改写的漏召位次。
+ */
+const HARD_CASES = [
+  { query: '外环内环是怎么分的', match: { sessionId: 'session-A' }, note: '口语近义改写·难例' },
+  { query: '那本小说叫什么来着', match: { sessionId: 'session-C' }, note: '作品名近义提问·难例' },
 ]
 
 test('基准框架自检：夹具正例全部进前 3，Recall@3 = 1', () => {
@@ -61,6 +70,15 @@ test('基准框架自检：夹具正例全部进前 3，Recall@3 = 1', () => {
     assert.ok(r.hit, `查询「${r.query}」未召回期望条目（${r.note}）`)
   }
   assert.equal(recallAtK(results, 3), 1)
+})
+
+test('基准难例组：框架正常出位次与命中标记，不硬断言召回、不据此调参', () => {
+  const results = runBenchmark(db, HARD_CASES)
+  assert.equal(results.length, HARD_CASES.length)
+  for (const r of results) {
+    assert.ok(r.rank === null || Number.isInteger(r.rank), `位次非法：${r.query}`)
+    assert.equal(typeof r.hit, 'boolean')
+  }
 })
 
 test('normalizeCases：兼容裸数组与 cases 包裹，滤掉缺查询 / 缺匹配键的非法条', () => {

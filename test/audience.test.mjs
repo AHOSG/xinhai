@@ -21,12 +21,12 @@ test('场景二分类：group＝外人侧；私聊 / 频道 / 判不出 / 缺字
   assert.equal(classifySide(undefined), SIDE.OWNER)
 })
 
-test('身份矩阵：主人侧六档全可见；外人侧仅 heard，其余隐藏', () => {
-  for (const id of ['owner', 'heard', 'model', 'auto', 'plugin', 'unknown']) {
+test('身份矩阵：主人侧七档全可见；外人侧仅 heard，其余隐藏', () => {
+  for (const id of ['owner', 'heard', 'model', 'auto', 'plugin', 'external', 'unknown']) {
     assert.equal(identityVisible(id, SIDE.OWNER), true, `主人侧 ${id} 应可见`)
   }
   assert.equal(identityVisible('heard', SIDE.GUEST), true)
-  for (const id of ['owner', 'model', 'auto', 'plugin', 'unknown']) {
+  for (const id of ['owner', 'model', 'auto', 'plugin', 'external', 'unknown']) {
     assert.equal(identityVisible(id, SIDE.GUEST), false, `外人侧 ${id} 应隐藏`)
   }
   // 未知身份按 unknown 兜底：外人侧隐藏。
@@ -37,7 +37,7 @@ test('entryVisible：主人侧不过滤；外人侧仅当前群 heard', () => {
   const owner = buildAudience({ side: SIDE.OWNER })
   const guest = buildAudience({ side: SIDE.GUEST, sessionId: 'qqb-g-100' })
 
-  for (const identity of ['owner', 'model', 'auto', 'plugin', 'unknown']) {
+  for (const identity of ['owner', 'model', 'auto', 'plugin', 'external', 'unknown']) {
     assert.equal(entryVisible({ identity, sessionId: 'x' }, owner), true)
     assert.equal(entryVisible({ identity, sessionId: 'x' }, guest), false, `外人侧 ${identity} 应隐藏`)
   }

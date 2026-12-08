@@ -14,6 +14,7 @@ import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { runAction } from '../lib/core/recall/actions.js'
+import { search } from '../lib/core/recall/search.js'
 import { scanCold, planGc, pruneCold, deleteEntries, diagInfo } from '../lib/core/recall/gc.js'
 import { recordRecall } from '../lib/core/recall/recall.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
@@ -317,5 +318,53 @@ test('P2-13：pruneCold 拒绝越界 sessionId（.. / 绝对路径），不删 c
   } finally {
     rmSync(coldDir, { recursive: true, force: true })
     rmSync(join(tmp, 'outside'), { recursive: true, force: true })
+  }
+})
+
+test('delete-entry：dry-run 预览不动库；confirm 后打墓碑清派生、检索不可见；重采不回灌', () => {
+  const dbPath = join(tmp, 'tomb.db')
+  const { db, close } = openDb(dbPath)
+  try {
+    ingestSession(db, buildSession('tomb-a', '星图环带分内外两层', '内环冷色。'))
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='tomb-a' AND role='inbound'").get().entryId
+    const count = (sql, ...p) => Number(db.prepare(sql).get(...p).c ?? 0)
+
+    // dry-run：不打墓碑、不清派生，只给不可恢复提醒。
+    const preview = runAction(db, 'delete-entry', { entry: entryId }, budget())
+    assert.ok(preview.ok)
+    assert.match(preview.text, /不可恢复/)
+    assert.equal(Number(db.prepare('SELECT tombstone FROM entries WHERE entryId=?').get(entryId).tombstone), 0)
+    assert.ok(count('SELECT COUNT(*) c FROM terms WHERE entryId=?', entryId) > 0)
+
+    // tool 通道被管理门拦。
+    const tool = runAction(db, 'delete-entry', { entry: entryId, __channel: 'tool' }, budget())
+    assert.equal(tool.ok, false)
+
+    // confirm 真删：打墓碑、清派生，条目行保留不物理删。
+    const res = runAction(db, 'delete-entry', { entry: entryId, confirm: true }, budget())
+    assert.ok(res.ok)
+    assert.equal(Number(db.prepare('SELECT tombstone FROM entries WHERE entryId=?').get(entryId).tombstone), 1)
+    assert.equal(count('SELECT COUNT(*) c FROM terms WHERE entryId=?', entryId), 0)
+    assert.equal(count('SELECT COUNT(*) c FROM trigrams WHERE entryId=?', entryId), 0)
+    assert.equal(count('SELECT COUNT(*) c FROM sidecar WHERE entryId=?', entryId), 0)
+    assert.equal(count('SELECT COUNT(*) c FROM entities WHERE entryId=?', entryId), 0)
+    assert.equal(count('SELECT COUNT(*) c FROM entries WHERE entryId=?', entryId), 1)
+
+    // 检索找不到该条。
+    const found = search(db, '环带')
+    assert.ok(!found.hits.some((h) => h.entryId === entryId))
+
+    // 重采同会话：墓碑条目不回灌，派生不重插。
+    ingestSession(db, buildSession('tomb-a', '星图环带分内外两层', '内环冷色。'))
+    assert.equal(Number(db.prepare('SELECT tombstone FROM entries WHERE entryId=?').get(entryId).tombstone), 1)
+    assert.equal(count('SELECT COUNT(*) c FROM terms WHERE entryId=?', entryId), 0)
+
+    // 重复删回 already；不存在条目回拒。
+    const again = runAction(db, 'delete-entry', { entry: entryId, confirm: true }, budget())
+    assert.match(again.text, /已是墓碑/)
+    const missing = runAction(db, 'delete-entry', { entry: 'nope:x', confirm: true }, budget())
+    assert.equal(missing.ok, false)
+  } finally {
+    close()
   }
 })

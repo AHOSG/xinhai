@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { zstdCompressSync } from 'node:zlib'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { decompressZstdFrames } from '../lib/fish/ingest/zstd.js'
-import { contentText, splitDateTime, hashText } from '../lib/core/ingest/text.js'
+import { contentText, splitDateTime, hashText, toEpochMs, normalizeTimeZone } from '../lib/core/ingest/text.js'
 import { splitTerms, termFrequencies } from '../lib/core/ingest/terms.js'
 import { identityOf } from '../lib/fish/ingest/text.js'
 
@@ -104,12 +104,49 @@ test('身份 / 场景：群聊归 heard，私聊归 owner', () => {
   assert.equal(identityOf({ kind: 'wechat' }), 'heard')
   assert.equal(identityOf({ kind: 'user' }, 'private'), 'owner')
   assert.equal(identityOf({ kind: 'user' }, 'group'), 'heard')
+  assert.equal(identityOf({ kind: 'external' }), 'external')
+  assert.equal(identityOf({ kind: 'summary' }), 'external')
 })
 
 test('日期拆分：epoch ms → date / time（时区无关断言格式）', () => {
   const { date, time } = splitDateTime(TS)
   assert.match(date, /^\d{4}-\d{2}-\d{2}$/)
   assert.match(time, /^\d{2}:\d{2}$/)
+})
+
+test('toEpochMs：ms 直传、秒级自动放大、ISO 字符串解析；非法回 0', () => {
+  assert.equal(toEpochMs(TS), TS)
+  assert.equal(toEpochMs(Math.trunc(TS / 1000)), TS)
+  assert.equal(toEpochMs('1733452800000'), TS)
+  assert.equal(toEpochMs('2026-12-08T10:00:00+08:00'), Date.parse('2026-12-08T10:00:00+08:00'))
+  assert.equal(toEpochMs('not-a-date'), 0)
+  assert.equal(toEpochMs(''), 0)
+  assert.equal(toEpochMs(null), 0)
+})
+
+test('normalizeTimeZone：合法名原样，非法 / 空回退上海时区', () => {
+  assert.equal(normalizeTimeZone('Asia/Shanghai'), 'Asia/Shanghai')
+  assert.equal(normalizeTimeZone('Mars/Olympus'), 'Asia/Shanghai')
+  assert.equal(normalizeTimeZone(''), 'Asia/Shanghai')
+})
+
+test('parseSession：ISO / 秒级时间落库归一，非法时间不污染 date/time', () => {
+  const iso = '2026-12-08T10:00:00+08:00'
+  const parsed = parseSession(
+    [
+      line({ type: 'session', id: 'session-iso', createdAt: iso, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'user/message', seq: 1, time: Math.trunc(TS / 1000), data: { source: { kind: 'user' }, content: [{ type: 'text', text: '秒级时间' }] } }),
+      line({ type: 'user/message', seq: 2, time: 'not-a-date', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '坏时间' }] } }),
+    ].join('\n'),
+    { id: 'session-iso' },
+  )
+  assert.equal(parsed.session.createdAt, Date.parse(iso))
+  const sec = parsed.frames[0].entries.find((e) => e.text === '秒级时间')
+  assert.equal(sec.ts, TS)
+  const bad = parsed.frames[0].entries.find((e) => e.text === '坏时间')
+  assert.equal(bad.ts, 0)
+  assert.equal(bad.date, '')
+  assert.equal(bad.time, '')
 })
 
 test('contentText：text 拼接 + 图片占位，reasoning 不混入', () => {

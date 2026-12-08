@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULTS, resolveConfig } from '../lib/core/config.js'
+import { normalizeProvider, getArchiveProvider, ARCHIVE_PROVIDERS } from '../lib/core/archive/provider.js'
 
 test('缺省回退 DEFAULTS：日常档条数 / 摘录 / 翻轮 / 放宽系数', () => {
   const cfg = resolveConfig({})
@@ -71,4 +72,27 @@ test('audience 名单：默认空数组；白 / 黑名单去空去重保序；�
   assert.deepEqual(cfg.audience.whitelist, ['111'])
   assert.deepEqual(cfg.audience.blacklist, ['222'])
   assert.deepEqual(resolveConfig({ audience: { whitelist: 'x', blacklist: 9 } }).audience.whitelist, [])
+})
+
+test('T-62 archive.provider：默认 unset；大小写归一；非法回退 unset', () => {
+  assert.equal(resolveConfig({}).archive.provider, 'unset')
+  assert.equal(resolveConfig({ archive: { provider: 'TRILLION' } }).archive.provider, 'trillion')
+  assert.equal(resolveConfig({ archive: { provider: 'nope' } }).archive.provider, 'unset')
+  assert.deepEqual(ARCHIVE_PROVIDERS, ['unset', 'local', 'trillion', 'both'])
+  assert.equal(normalizeProvider(undefined), 'unset')
+})
+
+test('T-62 provider 门面：local/unset 已接通；trillion/both 适配器留空未接，不双写不读对方库', () => {
+  const local = getArchiveProvider('local')
+  assert.equal(local.wired, true)
+  assert.equal(local.kind, 'local')
+  const unset = getArchiveProvider('unset')
+  assert.equal(unset.wired, true)
+
+  for (const p of ['trillion', 'both']) {
+    const face = getArchiveProvider(p)
+    assert.equal(face.wired, false)
+    assert.equal(face.kind, 'unwired')
+    assert.match(face.note, /不双写|不读/)
+  }
 })

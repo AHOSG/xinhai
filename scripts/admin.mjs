@@ -14,10 +14,14 @@
  *   gc                 冷存清理；默认 dry-run 预览，真删需 --confirm；连带删条目需 --with-entries
  *   diag               路径 / 库规模 / 开关 / 降级原因
  *   usage-report       导出脱敏标定报文（只读聚合）
+ *   delete-entry      单条打墓碑删除（需 --entry；默认预览，真删需 --confirm；不可恢复）
+ *   review-queue     列高风险待复核条目（外部 / 转述、归属歧义）
+ *   review-done      把条目标记为已复核（需 --entry）；归属 / 去留修正走 reassign / delete-entry
  *
  * 选项：
  *   --session <id>          reassign 目标会话
  *   --cwd <dir>             reassign 目标目录
+ *   --entry <id>            delete-entry / review-done 条目 id
  *   --older-than <n>        gc 保留最近 N 天，0 不按日期
  *   --max-bytes-mb <n>      gc 冷存上限 MB，0 不按大小
  *   --with-entries          gc 连带删库内条目（不可恢复）
@@ -32,7 +36,7 @@ import { openDb } from '../lib/core/db.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { runAction } from '../lib/core/recall/actions.js'
 
-const MANUAL_ACTIONS = ['orphans', 'reassign', 'gc', 'diag', 'usage-report']
+const MANUAL_ACTIONS = ['orphans', 'reassign', 'gc', 'diag', 'usage-report', 'delete-entry', 'review-queue', 'review-done']
 
 function parseArgv(argv) {
   const out = { flags: {} }
@@ -43,6 +47,7 @@ function parseArgv(argv) {
     switch (arg) {
       case '--session': out.flags.session = rest[++i]; break
       case '--cwd': out.flags.cwd = rest[++i]; break
+      case '--entry': out.flags.entry = rest[++i]; break
       case '--older-than': out.flags.olderThan = Number(rest[++i]); break
       case '--max-bytes-mb': out.flags.maxBytesMb = Number(rest[++i]); break
       case '--with-entries': out.flags.withEntries = true; break

@@ -55,6 +55,7 @@
         #     model: 0.85
         #     auto: 0.6
         #     plugin: 0.6
+        #     external: 0.5
         #     unknown: 0.8
 
         # 功能开关：默认全部关闭，由主人逐项选择开启，装配者不替主人决定。true / 'true' 生效，其余回退关闭。

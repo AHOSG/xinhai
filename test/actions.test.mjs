@@ -12,6 +12,7 @@ import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { writeSession } from '../lib/fish/store.js'
 import { runAction, hitVerdict, weakTag, originTag, queryLine } from '../lib/core/recall/actions.js'
+import { clipAround } from '../lib/core/recall/excerpt.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -109,6 +110,28 @@ test('read：默认只出指定条目本条原文', () => {
     assert.ok(res.ok)
     assert.match(res.text, /星图的环带结构/)
     assert.match(res.text, new RegExp(entryId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  } finally {
+    close()
+  }
+})
+
+test('read：head 标题走出口清洗，剥 XML / 媒体标签 / 本机路径', () => {
+  const { db, close } = openDb(join(tmp, 'a6.db'))
+  try {
+    const raw = [
+      line({ type: 'session', id: 'session-dirty', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'session/title', seq: 1, time: TS, data: { title: '<b>备忘</b> [图片] C:\\Users\\secret\\note' } }),
+      line({ type: 'turn/start', seq: 2, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 3, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '正文一句' }] } }),
+    ].join('\n')
+    ingestSession(db, parseSession(raw, { id: 'session-dirty' }))
+    const entryId = db.prepare("SELECT entryId FROM entries WHERE sessionId='session-dirty'").get().entryId
+    const res = runAction(db, 'read', { entry: entryId }, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(res.ok)
+    assert.doesNotMatch(res.text, /<b>|<\/b>/)
+    assert.doesNotMatch(res.text, /\[图片\]/)
+    assert.doesNotMatch(res.text, /secret/)
+    assert.match(res.text, /备忘/)
   } finally {
     close()
   }
@@ -1044,6 +1067,80 @@ test('P2-9 证据标注与行内标记解耦：弱证据 / 来路句走 evidence
     const bothOff = runAction(db, 'find', { query: '环带' }, new BudgetTracker(DEFAULTS.budget), { features: DEFAULTS.features })
     assert.match(bothOff.text, /只有一条够上，无旁证|多条接近|首条突出|没对上大半/)
     assert.doesNotMatch(bothOff.text, /勉强对|对上 \d+%|靠扩展词/)
+  } finally {
+    close()
+  }
+})
+
+test('T-18 clipAround：锚点在深处时围绕锚点取片段并带前置省略号；找不到 / 空锚点退化从头截', () => {
+  const anchor = '关键锚点词'
+  const text = '前'.repeat(80) + anchor + '后'.repeat(80)
+  const around = clipAround(text, 60, [anchor])
+  assert.ok(around.includes(anchor), '片段应保住命中锚点')
+  assert.ok(around.startsWith('…'), '锚点不在开头时应带前置省略号')
+
+  const miss = clipAround(text, 60, ['不存在词'])
+  assert.ok(miss.startsWith('前'), '锚点找不到时退化从头截')
+  assert.ok(!miss.includes(anchor), '从头截的短窗口看不到深处锚点')
+
+  const empty = clipAround(text, 60, [])
+  assert.ok(empty.startsWith('前'), '空锚点退化为从头截')
+})
+
+test('T-12 review-queue：列未复核高风险条目；已复核被滤；review-done 回写标记；tool 通道拦、不存在条目拒', () => {
+  const { db, close } = openDb(join(tmp, 'review.db'))
+  try {
+    seed(db)
+    const rows = db.prepare('SELECT entryId FROM entries ORDER BY seq').all()
+    const [pending, done] = rows
+    db.prepare('UPDATE entries SET tags=? WHERE entryId=?')
+      .run(JSON.stringify({ risk: ['source'] }), pending.entryId)
+    db.prepare('UPDATE entries SET tags=? WHERE entryId=?')
+      .run(JSON.stringify({ risk: ['attribution'], reviewed: true, reviewedAt: Date.now() }), done.entryId)
+
+    const queue = runAction(db, 'review-queue', {}, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(queue.ok)
+    assert.match(queue.text, /风险:外部\/转述来源/)
+    assert.ok(!queue.text.includes(done.entryId), '已复核条目不应出现在待审队列')
+
+    const doneRes = runAction(db, 'review-done', { entry: pending.entryId }, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(doneRes.ok)
+    const after = db.prepare('SELECT tags FROM entries WHERE entryId=?').get(pending.entryId)
+    assert.equal(JSON.parse(after.tags).reviewed, true)
+
+    const empty = runAction(db, 'review-queue', {}, new BudgetTracker(DEFAULTS.budget))
+    assert.match(empty.text, /没有待复核的高风险条目/)
+
+    const nope = runAction(db, 'review-done', { entry: 'nope:9' }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(nope.ok, false)
+
+    const tool = runAction(db, 'review-queue', { __channel: 'tool' }, new BudgetTracker(DEFAULTS.budget))
+    assert.equal(tool.ok, false)
+  } finally {
+    close()
+  }
+})
+
+test('T-30 state 同步行：空库不挂同步行；有 pending / failed 挂计数与最近一批状态', () => {
+  const { db, close } = openDb(join(tmp, 'sync.db'))
+  try {
+    const empty = runAction(db, 'state', {}, new BudgetTracker(DEFAULTS.budget))
+    assert.ok(empty.ok)
+    assert.doesNotMatch(empty.text, /同步：/)
+
+    const now = Date.now()
+    const insert = db.prepare(
+      `INSERT INTO ingest_batches(batchId,sessionId,status,reason,size,lineCount,createdAt,updatedAt)
+         VALUES(?,?,?,?,?,?,?,?)`,
+    )
+    insert.run('b-pending', 'session-x', 'pending', '', 1, 5, now - 60000, now - 60000)
+    insert.run('b-failed', 'session-y', 'failed', '读不到文件', 1, 3, now - 1000, now - 1000)
+
+    const mixed = runAction(db, 'state', {}, new BudgetTracker(DEFAULTS.budget))
+    assert.match(mixed.text, /同步：最近一批/)
+    assert.match(mixed.text, /失败（读不到文件）/)
+    assert.match(mixed.text, /待同步 1/)
+    assert.match(mixed.text, /失败 1/)
   } finally {
     close()
   }

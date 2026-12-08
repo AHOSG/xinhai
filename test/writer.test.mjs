@@ -928,3 +928,35 @@ test('P1-5：入库 text 列存剥壳原话，信封抬头 / 指令壳不进正�
     close()
   }
 })
+
+test('T-12 高风险标落 tags：external 记 source；入站缺号缺昵称记 attribution；普通条目标签为空', () => {
+  const { db, close } = openDb(join(tmp, 'risk.db'))
+  try {
+    const base = parseSession(
+      [
+        line({ type: 'session', id: 'session-risk', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+        line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+        line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '基础句甲用于占位骨架' }] } }),
+      ].join('\n'),
+      { id: 'session-risk' },
+    )
+    const frame = base.frames[0]
+    const mk = (seq, ov) => ({ ...frame.entries[0], entryId: `session-risk:${seq}`, seq, ...ov })
+    frame.entries = [
+      mk(2, { role: 'inbound', identity: 'external', sourceKind: 'external', userId: '', speaker: '', text: '别处读到的一段转述内容需要记下来核对' }),
+      mk(3, { role: 'inbound', identity: 'heard', sourceKind: 'user', userId: '', speaker: '', text: '群里没号没昵称的一句闲聊内容' }),
+      mk(4, { role: 'inbound', identity: 'owner', sourceKind: 'user', userId: 'qq-1', speaker: '', text: '私聊主人自己说的一句话内容' }),
+    ]
+    ingestSession(db, base)
+
+    const rows = db.prepare('SELECT identity, tags FROM entries ORDER BY seq').all()
+    const ext = rows.find((r) => r.identity === 'external')
+    const heard = rows.find((r) => r.identity === 'heard')
+    const owner = rows.find((r) => r.identity === 'owner')
+    assert.ok(JSON.parse(ext.tags).risk.includes('source'), 'external 条目应记 source 风险')
+    assert.deepEqual(JSON.parse(heard.tags).risk, ['attribution'], '缺号缺昵称入站记 attribution')
+    assert.equal(owner.tags, null, '普通条目不带风险标')
+  } finally {
+    close()
+  }
+})
