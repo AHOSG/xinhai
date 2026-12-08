@@ -94,7 +94,8 @@ test('前端面板会写的路径全部在白名单内', () => {
     ...Object.keys(DEFAULTS.relevance.fusion).map((k) => `relevance.fusion.${k}`),
     ...Object.keys(DEFAULTS.relevance.identity).map((k) => `relevance.identity.${k}`),
     ...Object.keys(DEFAULTS.relevance.bm25).map((k) => `relevance.bm25.${k}`),
-    'custom.stopSingle', 'custom.synonyms',
+    'custom.stopSingle', 'custom.synonyms', 'custom.aliases',
+    'audience.whitelist', 'audience.blacklist',
   ]
   for (const p of frontPaths) assert.equal(isAllowedPath(p), true, `白名单应收录 ${p}`)
 })
@@ -114,7 +115,7 @@ test('buildState：只读快照给计数 / 路径存在性 / 生效与默认值�
     assert.equal(state.ok, true)
     assert.equal(state.plugin.name, pkg)
     assert.deepEqual(Object.keys(state.effective).sort(), [
-      'autoCollect', 'budget', 'custom', 'features', 'recall', 'relevance',
+      'audience', 'autoCollect', 'budget', 'custom', 'features', 'recall', 'relevance',
     ])
     assert.equal(state.effective.budget.resultLimit, state.defaults.budget.resultLimit)
     assert.ok(state.whitelist.includes('features.recallEnabled'))

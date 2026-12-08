@@ -142,13 +142,13 @@ test('exportTerms 开才附双字词项', () => {
   assert.ok(last.terms.length >= 1)
 })
 
-test('usage-report 主人侧出报文；外人侧被管理门拦住', () => {
-  const owner = runAction(db, 'usage-report', {}, null, { features: {} })
+test('usage-report 直调主人通道出报文；本体工具面通道被管理门拦住', () => {
+  const owner = runAction(db, 'usage-report', { __channel: 'direct' }, null, { features: {} })
   assert.equal(owner.ok, true)
   const parsed = JSON.parse(owner.text)
   assert.equal(parsed.schema, 'xinhai-usage-report/1')
 
-  const guest = runAction(db, 'usage-report', { __audience: { side: SIDE.GUEST } }, null, { features: {} })
-  assert.equal(guest.ok, false)
-  assert.match(guest.note, /群聊不可用/)
+  const tool = runAction(db, 'usage-report', { __channel: 'tool', __audience: { side: SIDE.GUEST } }, null, { features: {} })
+  assert.equal(tool.ok, false)
+  assert.match(tool.note, /面板|命令行|工具面/)
 })

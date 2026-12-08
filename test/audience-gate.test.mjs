@@ -15,7 +15,7 @@ import { ingestSession } from '../lib/core/store/writer.js'
 import { runAction } from '../lib/core/recall/actions.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
-import { buildAudience } from '../lib/core/recall/audience.js'
+import { buildAudience, entryVisible } from '../lib/core/recall/audience.js'
 
 let tmp
 before(() => {
@@ -157,31 +157,34 @@ test('未归类条目：日常 list 隐藏；orphans 列出；reassign 归类后
   }
 })
 
-test('管理动作 orphans/reassign：外人侧拒', () => {
+test('管理动作 orphans/reassign：本体工具面通道拒（fail-closed，不看侧别）', () => {
   const { db, close } = openDb(join(tmp, 'g6.db'))
   try {
     ingestSession(db, buildOrphan('session-orphan2', '外人看不到的残片'))
     const budget = new BudgetTracker(DEFAULTS.budget)
-    const res = runAction(db, 'orphans', { __audience: guest('qqb-g-100', 'C:/g') }, budget)
+    const res = runAction(db, 'orphans', { __channel: 'tool', __audience: guest('qqb-g-100', 'C:/g') }, budget)
     assert.equal(res.ok, false)
-    assert.match(res.note, /管理动作/)
+    assert.match(res.note, /面板|命令行|工具面/)
   } finally {
     close()
   }
 })
 
-test('管理动作 gc/diag：外人侧拒；主人侧放行', () => {
+test('管理动作 gc/diag：本体工具面拒；面板 / CLI / 直调主人通道放行', () => {
   const { db, close } = openDb(join(tmp, 'g7.db'))
   try {
     ingestSession(db, buildOrphan('session-orphan3', '外人看不到的残片'))
     const budget = new BudgetTracker(DEFAULTS.budget)
     for (const action of ['gc', 'diag']) {
-      const denied = runAction(db, action, { __audience: guest('qqb-g-100', 'C:/g') }, budget)
-      assert.equal(denied.ok, false, `${action} 外人侧应拒`)
-      assert.match(denied.note, /管理动作/)
+      const denied = runAction(db, action, { __channel: 'tool', __audience: guest('qqb-g-100', 'C:/g') }, budget)
+      assert.equal(denied.ok, false, `${action} 工具面通道应拒`)
+      assert.match(denied.note, /面板|命令行|工具面/)
     }
-    const ownerDiag = runAction(db, 'diag', { __audience: owner('') }, budget)
-    assert.ok(ownerDiag.ok, '主人侧 diag 应放行')
+    // 主人显式通道（面板 / CLI / 直调）不挂受众兜底，diag 放行。
+    for (const channel of ['panel', 'cli', 'direct']) {
+      const passed = runAction(db, 'diag', { __channel: channel, __audience: owner('') }, budget)
+      assert.ok(passed.ok, `diag 在 ${channel} 通道应放行`)
+    }
   } finally {
     close()
   }
@@ -293,6 +296,84 @@ test('P2-11 read/state：主人侧显式会话可回读未归类条目；外人�
 
     const readGuest = runAction(db, 'read', { session: 'session-orphan-read', entry: '2', __audience: guest('qqb-g-100', '') }, budget)
     assert.equal(readGuest.ok, false, '外人侧未归类条目仍拦')
+  } finally {
+    close()
+  }
+})
+
+// ── #541 按人分档：黑白名单 + 白名单跨群可见 ──────────────────────────────
+
+const wlAud = (userId, whitelist, blacklist, sessionId = 'g1', cwd = 'C:/g') =>
+  buildAudience({ side: 'guest', sessionId, cwd, userId, whitelist, blacklist })
+
+test('人档判定：黑名单 / 白名单 / 普通群友 / 无号兜底 / 主人侧', () => {
+  assert.equal(wlAud('B', [], ['B']).tier, 'blacklist')
+  assert.equal(wlAud('W', ['W'], []).tier, 'whitelist')
+  assert.equal(wlAud('X', ['W'], ['B']).tier, 'guest')
+  assert.equal(wlAud('', ['W'], []).tier, 'guest', '取不到号保守按普通群友')
+  assert.equal(buildAudience({ side: 'owner', cwd: 'C:/x', userId: 'W', whitelist: ['W'] }).tier, 'owner')
+})
+
+test('黑名单成员条目：外人侧一律隐藏，即使同群', () => {
+  const aud = wlAud('X', [], ['B'])
+  const entry = { identity: 'heard', sessionId: 'g1', userId: 'B', mentionedUserIds: [] }
+  assert.equal(entryVisible(entry, aud), false)
+})
+
+test('白名单跨群：本人别群发言可见；被 @ 可见；无关别群仍隐藏', () => {
+  const aud = wlAud('W', ['W'], [])
+  const selfOtherGroup = { identity: 'heard', sessionId: 'g2', userId: 'W', mentionedUserIds: [] }
+  const atMeOtherGroup = { identity: 'heard', sessionId: 'g3', userId: 'X', mentionedUserIds: ['W'] }
+  const strangerOtherGroup = { identity: 'heard', sessionId: 'g4', userId: 'Y', mentionedUserIds: [] }
+  assert.equal(entryVisible(selfOtherGroup, aud), true)
+  assert.equal(entryVisible(atMeOtherGroup, aud), true)
+  assert.equal(entryVisible(strangerOtherGroup, aud), false)
+})
+
+test('白名单问话人看当前群 heard 仍可见；非 heard 身份照样隐藏', () => {
+  const aud = wlAud('W', ['W'], [])
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g1', userId: 'Z', mentionedUserIds: [] }, aud), true)
+  assert.equal(entryVisible({ identity: 'model', sessionId: 'g1', userId: 'W', mentionedUserIds: [] }, aud), false)
+})
+
+test('白名单配置但问话人无号：按普通群友，别群不放开', () => {
+  const aud = wlAud('', ['W'], [])
+  const selfOtherGroup = { identity: 'heard', sessionId: 'g2', userId: 'W', mentionedUserIds: [] }
+  assert.equal(entryVisible(selfOtherGroup, aud), false)
+})
+
+test('普通群友：别群 heard 隐藏；黑名单条目隐藏', () => {
+  const aud = wlAud('X', [], [])
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g2', userId: 'Y', mentionedUserIds: [] }, aud), false)
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g1', userId: 'B', mentionedUserIds: [] }, wlAud('X', [], ['B'])), false)
+})
+
+test('find 端到端：白名单跨群见本人发言与被 @ 条目；普通群友仍只当前群', () => {
+  const { db, close } = openDb(join(tmp, 'g-p28wl.db'))
+  try {
+    ingestSession(db, buildGroup('qqb-g-100', 'C:/g', '星图轨道参数', '模型回一'))
+    ingestSession(db, buildGroup('qqb-g-200', 'C:/h', '星图本人发言', '模型回二'))
+    ingestSession(db, buildGroup('qqb-g-300', 'C:/j', '星图被提到', '模型回三'))
+    ingestSession(db, buildGroup('qqb-g-400', 'C:/k', '星图陌生人', '模型回四'))
+    db.prepare("UPDATE entries SET userId='W' WHERE sessionId='qqb-g-200'").run()
+    db.prepare("UPDATE entries SET mentionedUserIds=? WHERE sessionId='qqb-g-300'").run(JSON.stringify(['W']))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+
+    const wl = buildAudience({ side: 'guest', sessionId: 'qqb-g-100', cwd: 'C:/g', userId: 'W', whitelist: ['W'], blacklist: [] })
+    const wlRes = runAction(db, 'find', { query: '星图', cwd: 'C:/g', __audience: wl }, budget)
+    assert.ok(wlRes.ok)
+    assert.match(wlRes.text, /星图轨道参数/) // 当前群
+    assert.match(wlRes.text, /星图本人发言/) // 本人别群发言
+    assert.match(wlRes.text, /星图被提到/) // 被 @
+    assert.doesNotMatch(wlRes.text, /星图陌生人/) // 无关别群
+
+    const plain = wlAud('X', [], [], 'qqb-g-100', 'C:/g')
+    const plainRes = runAction(db, 'find', { query: '星图', cwd: 'C:/g', __audience: plain }, budget)
+    assert.ok(plainRes.ok)
+    assert.match(plainRes.text, /星图轨道参数/)
+    assert.doesNotMatch(plainRes.text, /星图本人发言/)
+    assert.doesNotMatch(plainRes.text, /星图被提到/)
+    assert.doesNotMatch(plainRes.text, /星图陌生人/)
   } finally {
     close()
   }

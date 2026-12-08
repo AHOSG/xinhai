@@ -26,19 +26,37 @@ test('查询侧：追加停用字被滤出实词，追加同义组被扩展', ()
   assert.ok(q.expansions.some((e) => e.term === '星环'), '追加同义组扩展出「星环」')
 })
 
-test('配置解析：停用表只收单字，同义组至少两词，去空去重', () => {
+test('查询侧：别名组互通，扩展出标准名并进实体匹配键', () => {
+  const q = prepareQuery('点点', { aliases: [['沐点', '点点', '沐点点']] })
+  const alias = q.expansions.find((e) => e.term === '沐点')
+  assert.ok(alias, '别名扩展出标准名「沐点」')
+  assert.equal(alias.kind, 'alias')
+  assert.ok(q.entityTerms.includes('沐点'), '标准名进实体匹配键')
+})
+
+test('内置同义组：由来 / 取名 动作词互相扩展', () => {
+  const origin = prepareQuery('名字由来')
+  assert.ok(origin.expansions.some((e) => e.term === '来历'), '「由来」扩展出「来历」')
+  const name = prepareQuery('取名')
+  assert.ok(name.expansions.some((e) => e.term === '拆出'), '「取名」扩展出「拆出」')
+})
+
+test('配置解析：停用表只收单字，同义组 / 别名组至少两词，去空去重', () => {
   const cfg = resolveConfig({
     custom: {
       stopSingle: ['环', '环', '星', '带结构', ''],
       synonyms: [['环带', '星环', '环带'], ['孤组']],
+      aliases: [['沐点', '点点', '沐点'], ['独名']],
     },
   })
   assert.deepEqual(cfg.custom.stopSingle, ['环', '星'])
   assert.deepEqual(cfg.custom.synonyms, [['环带', '星环']])
+  assert.deepEqual(cfg.custom.aliases, [['沐点', '点点']])
 })
 
 test('缺省 custom 为空表，不内置任何追加项', () => {
   const cfg = resolveConfig({})
   assert.deepEqual(cfg.custom.stopSingle, [])
   assert.deepEqual(cfg.custom.synonyms, [])
+  assert.deepEqual(cfg.custom.aliases, [])
 })

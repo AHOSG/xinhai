@@ -60,7 +60,7 @@
         # 功能开关：默认全部关闭，由主人逐项选择开启，装配者不替主人决定。true / 'true' 生效，其余回退关闭。
         # features:
         #   recallEnabled: false        # 检索工具 her_xinhai（list / find / state / read）
-        #   collectEnabled: false       # 自动采集钩子（手动归档并入 her_xinhai 的 collect 动作）
+        #   collectEnabled: false       # 自动采集钩子（手动归档走面板 / CLI，不从本体工具面下发）
         #   audienceGateEnabled: false  # 受众门：群聊外人侧仅当前群 heard 可见；独立开关
         #   thinkingColdEnabled: false  # reasoning 原文落 cold 冷存 + 指针
         #   toolTraceEnabled: false     # 工具调用痕迹落帧级 toolRefs
@@ -69,6 +69,7 @@
         #   trivialFilterEnabled: false # 短应答 / 表情 / 标点条剔除
         #   bridgeUnwrapEnabled: false  # 群聊桥接信封剥壳、拆说话人
         #   bridgeIdAttachEnabled: false # 采集时可选回挂桥本地历史里的发送者号；历史缺失/对不上留空，不构成依赖
+        #   nicknameIdAttachEnabled: false # 回挂后按昵称反查唯一号补号；一对多/查不到留空不猜，主人条目不反查、已有号不覆盖
         #   entityBoostEnabled: false   # 实体命中加分分量
         #   recallBoostEnabled: false   # 复现回声抬权分量
         #   identityBoostEnabled: false # 身份类型差异化权重
@@ -88,6 +89,13 @@
         # 采集范围 cwd 前缀白名单；空数组 = 默认只采 fishRoot 目录树下会话，其他 workspace 私聊不入库。
         # collect:
         #   scope: []
+
+        # 受众名单（只认稳定 QQ 号，昵称不参与匹配）；出厂都为空。
+        # whitelist 白名单：除当前群 heard 外，可跨群看到本人发言与被 @ 的条目；
+        # blacklist 黑名单：其条目在外人侧一律隐藏。
+        # audience:
+        #   whitelist: []
+        #   blacklist: []
 
         # 自动采集两路（独立于 features），默认全关；关闭时不挂监听、不起定时器。
         # autoCollect:

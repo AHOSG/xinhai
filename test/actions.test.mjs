@@ -11,7 +11,7 @@ import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { writeSession } from '../lib/fish/store.js'
-import { runAction, hitVerdict, weakTag, originTag } from '../lib/core/recall/actions.js'
+import { runAction, hitVerdict, weakTag, originTag, queryLine } from '../lib/core/recall/actions.js'
 import { BudgetTracker } from '../lib/core/recall/budget.js'
 import { DEFAULTS } from '../lib/core/config.js'
 
@@ -202,6 +202,35 @@ test('find 零命中：回一行换词引导（Y9），不自动拼近义词', (
   }
 })
 
+test('find 有命中：出口带检索词口径行', () => {
+  const { db, close } = openDb(join(tmp, 'qline.db'))
+  try {
+    seed(db)
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '星图环带' }, budget)
+    assert.match(res.text, /检索词：/)
+  } finally {
+    close()
+  }
+})
+
+test('检索口径行：实词 + 同义 / 别名 / 人称分类列出', () => {
+  const line = queryLine({
+    query: {
+      terms: ['星图', '环带'],
+      expansions: [
+        { term: '星环', kind: 'synonym' },
+        { term: '沐点', kind: 'alias' },
+        { term: '你', kind: 'flip' },
+      ],
+    },
+  })
+  assert.match(line, /检索词：星图、环带/)
+  assert.match(line, /同义：星环/)
+  assert.match(line, /别名：沐点/)
+  assert.match(line, /人称：你/)
+})
+
 test('find 出口分级：多条位次进括号 + 三数分开；单条无旁证；零命中带 0；余条提示翻页', () => {
   const { db, close } = openDb(join(tmp, 'p3.db'))
   try {
@@ -231,6 +260,25 @@ test('find 出口分级：多条位次进括号 + 三数分开；单条无旁证
     assert.equal(paged.total, 2)
     assert.match(paged.text, /显出 1 \/ 命中 2；候选 2/)
     assert.match(paged.text, /余 1（offset 1）/)
+  } finally {
+    close()
+  }
+})
+
+test('find 整批全弱：最高覆盖率跌破线，不列清单，只回一句等于没有', () => {
+  const { db, close } = openDb(join(tmp, 'weak.db'))
+  try {
+    ingestSession(db, buildSession('w-C', '讲讲鲸鱼', '鲸鱼沉在水底。'))
+    ingestSession(db, buildSession('w-D', '说说灯塔', '灯塔立在海边。'))
+    ingestSession(db, buildSession('w-E', '提到琥珀', '琥珀封住小虫。'))
+    ingestSession(db, buildSession('w-F', '聊聊峡谷', '峡谷夹着河流。'))
+    const budget = new BudgetTracker(DEFAULTS.budget)
+    const res = runAction(db, 'find', { query: '鲸鱼 灯塔 琥珀 峡谷' }, budget, { relevance: { minScore: 0 } })
+    assert.ok(res.ok)
+    assert.ok(res.total > 0)
+    assert.match(res.text, /最高只对上 25%/)
+    assert.match(res.text, /等于没有/)
+    assert.doesNotMatch(res.text, /沉在水底|立在海边|封住小虫|夹着河流/)
   } finally {
     close()
   }

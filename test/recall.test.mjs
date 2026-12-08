@@ -364,6 +364,32 @@ test('整段子串：连续段命中给 phrase 加成，被标点隔开的散词
   }
 })
 
+test('别名互通：别名查询借标准名召回同一条目；不配别名时字面不命中', () => {
+  const al = openDb(join(tmp, 'alias.db'))
+  try {
+    const TS = 1733452800000
+    const line = (o) => JSON.stringify(o)
+    const session = [
+      line({ type: 'session', id: 'session-ALIAS', createdAt: TS, cwd: 'C:/x', agentPreset: 'desktop', data: {} }),
+      line({ type: 'turn/start', seq: 1, time: TS, data: { turn: 1 } }),
+      line({ type: 'user/message', seq: 2, time: TS + 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '沐点今天画了一张星图' }] } }),
+    ].join('\n')
+    ingestSession(al.db, parseSession(session, { id: 'session-ALIAS' }))
+
+    const before = search(al.db, '点点', { minScore: 0 })
+    assert.equal(before.totalCandidates, 0, '不配别名时字面「点点」捞不到「沐点」')
+
+    const after = search(al.db, '点点', {
+      minScore: 0,
+      custom: { aliases: [['沐点', '点点', '沐点点']] },
+    })
+    const hit = after.hits.find((h) => h.sessionId === 'session-ALIAS')
+    assert.ok(hit, '配别名后借标准名「沐点」召回同一条目')
+  } finally {
+    al.close()
+  }
+})
+
 test('分段计时：返回六段非负毫秒；空候选查询也带齐段', () => {
   const hit = search(db, '星图环带')
   for (const key of ['query', 'recall', 'stats', 'features', 'score', 'rank']) {

@@ -136,7 +136,7 @@ test('resolveConfig：缺项回退默认，合法覆盖生效，非法值回退�
   assert.equal(wrappedFeat.clusterEnabled, true)
 })
 
-test('collect 管理动作并入 her_xinhai；空目录执行返回汇总且不抛错，独立写库工具不再注册', async () => {
+test('collect 撤出本体工具面；面板通道可执行采集，独立写库工具不再注册', async () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'collect'),
@@ -146,21 +146,25 @@ test('collect 管理动作并入 her_xinhai；空目录执行返回汇总且不�
   assert.equal(ctx._registered.find((d) => d.name === 'her_xinhai_collect'), undefined, '独立写库工具不应再注册')
   const def = ctx._registered.find((d) => d.name === 'her_xinhai')
   assert.ok(def, '应注册 her_xinhai')
-  const out = await def.execute({ action: 'collect' })
-  assert.equal(out.ok, true)
-  assert.ok(out.text.includes('采集完成'))
+  // 本体工具面：collect 属管理动作，直接拦，本体调不动。
+  const toolOut = await def.execute({ action: 'collect' })
+  assert.equal(toolOut.ok, false)
+  assert.match(toolOut.note, /面板|命令行|工具面/)
+  // 面板主人通道：空目录跑通汇总，不抛错。
+  const panelOut = await app.adminAction('collect', {})
+  assert.equal(panelOut.ok, true)
+  assert.ok(panelOut.text.includes('采集完成'))
   app.close()
 })
 
-test('collect 指定 session 但无流水时返回未命中提示', async () => {
+test('collect 指定 session 但无流水时返回未命中提示（面板通道）', async () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'collect2'),
     dshHome: join(tmp, 'empty-dsh2'),
     features: ALL_FEATURES_ON,
   })
-  const def = ctx._registered.find((d) => d.name === 'her_xinhai')
-  const out = await def.execute({ action: 'collect', session: 'nope-session' })
+  const out = await app.adminAction('collect', { session: 'nope-session' })
   assert.equal(out.ok, false)
   assert.ok(out.note.includes('没找到'))
   app.close()
@@ -234,7 +238,7 @@ test('展示开关 latencyLineEnabled 单项开：出口末尾挂耗时行', asy
   app.close()
 })
 
-test('写库门：群聊（外人侧）调采集被拒；无上下文的后台回调按主人侧放行', async () => {
+test('写库门：本体工具面通道拦采集（含群外人）；面板主人通道无上下文放行', async () => {
   const ctx = mockCtx()
   const app = apply(ctx, {
     dataDir: join(tmp, 'collect-gate'),
@@ -245,10 +249,11 @@ test('写库门：群聊（外人侧）调采集被拒；无上下文的后台�
   const groupExec = { session: { id: 'qqb-g-100', header: { id: 'qqb-g-100' }, source: { kind: 'group' } } }
   const guestOut = await def.execute({ action: 'collect' }, groupExec)
   assert.equal(guestOut.ok, false)
-  assert.match(guestOut.note, /群聊不可写库采集/)
+  assert.match(guestOut.note, /面板|命令行|工具面/)
 
-  const bgOut = await def.execute({ action: 'collect' })
-  assert.ok(bgOut.ok, '自动钩子后台回调不传上下文，按主人侧放行')
+  // 面板 / 后台主人通道不传群外人受众，按主人侧放行。
+  const bgOut = await app.adminAction('collect', {})
+  assert.ok(bgOut.ok, '面板主人通道无上下文应放行')
   app.close()
 })
 

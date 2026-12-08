@@ -63,3 +63,12 @@ test('collect.scope：默认空数组；覆盖去空去重保序；非数组回�
   assert.deepEqual(cfg.collect.scope, ['C:/fish/home'])
   assert.deepEqual(resolveConfig({ collect: { scope: 'not-an-array' } }).collect.scope, [])
 })
+
+test('audience 名单：默认空数组；白 / 黑名单去空去重保序；非数组回空', () => {
+  assert.deepEqual(resolveConfig({}).audience.whitelist, [])
+  assert.deepEqual(resolveConfig({}).audience.blacklist, [])
+  const cfg = resolveConfig({ audience: { whitelist: ['111', '111', '', '  '], blacklist: ['222'] } })
+  assert.deepEqual(cfg.audience.whitelist, ['111'])
+  assert.deepEqual(cfg.audience.blacklist, ['222'])
+  assert.deepEqual(resolveConfig({ audience: { whitelist: 'x', blacklist: 9 } }).audience.whitelist, [])
+})

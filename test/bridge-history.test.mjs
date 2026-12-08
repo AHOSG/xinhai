@@ -113,3 +113,25 @@ test('离线编排：开关开回挂，开关关不读历史、号留空', async
   const off = await importAll({ ...base, features: { bridgeIdAttachEnabled: false }, ingest: makeIngest() })
   assert.equal(off.imported, 1)
 })
+
+test('回挂：@ 到的号并入条目 mentionedUserIds，去重；已有互动关系合并不覆盖', () => {
+  const pool = {
+    group: [{ userId: '111', norm: '在吗', time: 1000, atUserIds: ['222', '333', '222'] }],
+    private: [],
+  }
+  const p = parsedWith([{ scene: 'group', text: '在吗', ts: 1000, mentionedUserIds: ['333'] }])
+  const r = attachBridgeIds(p, pool)
+  assert.equal(r.attached, 1)
+  assert.deepEqual(p.frames[0].entries[0].mentionedUserIds, ['333', '222'])
+})
+
+test('加载历史：atUserIds 号数组进池；空 / 坏件归空', async () => {
+  const dir = makeDir()
+  writeLines(dir, 'group_100.jsonl', [
+    JSON.stringify({ key: 'group:100', userId: '111', plain: '戳一下', time: 1000, atUserIds: ['222'] }),
+    JSON.stringify({ key: 'group:100', userId: '112', plain: '没 @ 的一条', time: 1001, atUserIds: [] }),
+  ])
+  const pool = await loadBridgeHistoryPool(dir)
+  assert.deepEqual(pool.group[0].atUserIds, ['222'])
+  assert.deepEqual(pool.group[1].atUserIds, [])
+})
