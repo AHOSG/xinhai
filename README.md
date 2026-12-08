@@ -18,7 +18,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 
 本篇分两篇：第一篇讲功能与效果，给人看；第二篇讲装配、动作、参数与开关细节，给鱼看——调用时哪项动作、哪个参数拿不准，可以问自己家的鱼。
 
-当前版本 **0.5.6**（2026-12-08）；逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **0.5.7**（2026-12-08）；逐版详细改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 注意事项
 
@@ -81,7 +81,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 - 短摘录以命中词为中心截取，关键词落在正文深处也能带上；找不到锚点才退回首截。
 - 完全重复的条目归一簇，检索只显代表一条，其余折叠不占行。
 - 行内可挂小标记（带思考块、还有上一轮 / 下一轮）；证据强弱、覆盖率来路有独立标注。
-- 不同工作区目录相互隔开，跨目录的归档条数只在总览里计数，不铺内容。
+- 不同工作区目录相互隔开，跨目录的归档条数只在总览里计数，不铺内容；主人侧可在配置里列一份可见目录前缀白名单，名单树下的工作区一并纳入检索，名单外仍隔开。
 - 本条展开时可看同轮其他条数、本轮调过哪些工具及其痕迹；思考原文块带隔离注：当时的思考过程不等于最终判断。
 
 ## 第四节 群聊与人
@@ -89,7 +89,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 - **场景二分类**：群聊归外人侧，私聊 / 频道 / 判不出归主人侧。
 - **身份可见矩阵**：主人侧七档（主人自己说的、群里其他说话人、模型回复、自动钩子、插件来源、外部转述、判不出）全可见；外人侧只露群里其他说话人，主人 / 模型 / 自动 / 插件 / 外部转述 / 判不出一律隐藏。
 - **按人分四档**：问话人分主人 / 白名单 / 普通群友 / 黑名单。黑名单成员的条目外人侧一律隐藏；普通群友仅当前群的他人发言可见；白名单熟人除当前群他人发言外，可跨群看到本人发言与被 @ 到的条目；取不到问话人号时保守按普通群友，不放开跨群。
-- **跨工作区**：翻全部工作区只主人侧可用，外人侧直接拒。
+- **跨工作区**：翻全部工作区只主人侧可用，外人侧直接拒；主人侧也可只放开到白名单前缀目录，不必整库放开。
 
 ## 第五节 复核与清理
 
@@ -128,7 +128,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 - 本包**永久不上 npm、不公开发布或推广**，也不打公开 release 承诺；仅限本地源码自取。需要时把源码 clone 到本地，或手动覆盖旧目录升级，再以 link / junction 挂到 profile 的 `node_modules`；`cordis.patch.yml` 为装配补丁示例。
 - 装好后把 `her_xinhai` 加进 `~/.dsh-fish/config.json` 的 `tools.allow`，工具面才会出现；检索与主人侧归档 / 归类 / 清理 / 诊断动作都在这一个工具里。
 - 起步阈值（出口预算、回声衰减、相关度门槛）可在 patch.yml 的 `config.budget / recall / relevance` 覆盖；自动采集开关与阈值走 `config.autoCollect`（`onCompaction` / `onIdleScan` 默认 false，`idleHours` 默认 6、`scanIntervalMs` 默认 30 分钟、`batchSize` 默认 5）；自动冷存清理走 `config.autoCollect.gc`（`autoGcEnabled` 默认 false，`gcMaxBytesMb` / `gcOlderDays` 默认 0 = 不按该维度清）；缺项或非法值回退内核默认，模板见 `cordis.patch.yml` 注释示例。
-- **可调旋钮分两档**：**日常档**（`budget.resultLimit / resultLimitMax / listClip / findClip / refClip / aroundMin / aroundMax / readClip / readPerTurn`、`relevance.minScore / relaxFactor`、`custom.stopSingle / synonyms / aliases`）面向调出口密度与召回松紧；**进阶档**（`relevance.fusion` 六分量权重、`relevance.identity` 六档身份权重、`bm25.k1/b`、`phraseIdfFloor`、`coverageDemoteLambda`）面向懂量纲的人，不知道自己在调什么就别动。本机词表 `custom.stopSingle`（追加停用单字）、`custom.synonyms`（追加同义组 `[基准, ...扩展]`）、`custom.aliases`（追加别名组，格式同同义组）只叠加、不动内置表；别名进召回词（同义只加权打分），群昵称、简称、记事叫法对不上时按表互通。追加停用字只影响之后新采集，存量需 refresh 重采。
+- **可调旋钮分两档**：**日常档**（`budget.resultLimit / resultLimitMax / listClip / findClip / refClip / aroundMin / aroundMax / readClip / readPerTurn`、`relevance.minScore / relaxFactor`、`custom.stopSingle / synonyms / aliases`）面向调出口密度与召回松紧；**进阶档**（`relevance.fusion` 六分量权重、`relevance.identity` 六档身份权重、`bm25.k1/b`、`phraseIdfFloor`、`coverageDemoteLambda`）面向懂量纲的人，不知道自己在调什么就别动。本机词表 `custom.stopSingle`（追加停用单字）、`custom.synonyms`（追加同义组 `[基准, ...扩展]`）、`custom.aliases`（追加别名组，格式同同义组）只叠加、不动内置表；别名进召回词（同义只加权打分），群昵称、简称、记事叫法对不上时按表互通。同义组里若混进意思相反的词（如喜欢/讨厌），整组不参与扩展，避免把反义条目召回来；同一个叫法出现在两组别名里判为对不上号，互不扩展，不硬归并到某个人。追加停用字只影响之后新采集，存量需 refresh 重采。
 - **调参顺序**（比推荐数值更可靠）：先看召回够不够（候选数 / 覆盖率 / 漏召位次）→ 进了池却沉底才调排序（权重 / 降权 / 身份压权）→ 最后才动候选池（门槛 / 停用表 / IDF 压制）。数值拿自己库的典型问句跑基准长出来，默认值只是出厂起步值与「宁滥不漏」的立场，不冒充已标定。
 
 ### 数据目录（`~/.dsh-fish/xinhai/`）
@@ -164,6 +164,7 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 | `identityBoostEnabled` | 身份类型差异化权重 | `find` 排序 |
 | `coverageDemoteEnabled` | 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤） | `find` 排序 |
 | `phraseBoostEnabled` | 整段子串命中加分：≥3 字连续 CJK 段在正文整段包含（只抬序，不开召回、不进门槛） | `find` 排序 |
+| `dropCoveredSingleEnabled` | 被查询内双字相邻覆盖的非停用单字不再单独进召回/打分；独立单字保留，入库倒排不动 | `find` 查询词项 |
 | `usageLogEnabled` | 本地记动作骨架样本（词数 / 命中 / 前 3 分数覆盖 / 点开位次），不存原句与正文 | `find` / `read` 记账；`usage-report` 报文数据 |
 | `usageExportEnabled` | 导出报文才附双字词项；默认关，保守档只给词数与长度 | `usage-report` 报文 `terms` 字段 |
 | `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
@@ -241,6 +242,9 @@ xinhai:
   collect:
     # 采集 cwd 前缀白名单；空数组 = 默认只采 fishRoot 目录树下的会话，其他 workspace 私聊不入库。
     scope: []
+  workspace:
+    # 检索可见目录前缀白名单（只放宽主人侧检索范围，与上面 collect.scope 各管各的）；空数组 = 只看当前目录；群聊外人侧不享受。
+    allowlist: []
   autoCollect:
     onCompaction: false
     onIdleScan: false
@@ -281,6 +285,7 @@ xinhai:
 | `identityBoostEnabled` | 身份类型差异化权重（owner / heard / model / auto / plugin 等） | 各身份平权起步 |
 | `coverageDemoteEnabled` | 覆盖率软降权：融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉；cover=1 不打折，纯单字不打折 | 不按覆盖率压序，候选原样排序；只降序不踢池、不进门槛 |
 | `phraseBoostEnabled` | 整段子串命中分量：≥3 字连续 CJK 段在正文整段包含；段不含标点，不跨句假连续；泛段可按 `phraseIdfFloor` 压 | 不算整段命中，连续搭配只靠词面 / trigram |
+| `dropCoveredSingleEnabled` | 查询内双字拆字符并集，落在并集里的非停用单字不再单独进召回/打分；独立单字仍保留，只动查询侧、入库倒排不动 | 被覆盖单字与独立单字照常进召回/打分（旧行为）；短文本召回分不靠单字重复计兜底 |
 
 ### D · 展示出口开关（只影响返回文本，即时生效，不动库）
 
@@ -321,7 +326,7 @@ xinhai:
 - **身份可见矩阵**：主人侧七档（owner / heard / model / auto / plugin / external / unknown）全可见；外人侧仅 `heard`（群里其他说话人）可见，owner / model / auto / plugin / external / unknown 一律隐藏；外人侧 `model` 保守不放开。
 - **按人分档（只认稳定 QQ 号，昵称仅显示不参与匹配）**：问话人分主人 / 白名单 / 普通群友 / 黑名单四档。黑名单成员的条目在外人侧一律隐藏；普通群友仅当前群 heard 可见；白名单熟人除当前群 heard 外，可跨群看到 ① 本人发言（条目号＝问话人号）、② 本条 @ 到问话人的条目；取不到问话人号时保守按普通群友，不放开白名单跨群。
 - **互动关系落库**：采集时从桥历史回挂本条 @ 到的号数组（`mentionedUserIds`）；引用对象号桥历史当前不落（只标是否引用主人），`quotedUserIds` 列先留空框架，等桥补被引用者号字段后再接。存量条目多未挂号，分档要等回挂号后才对得上，新采集挂上号的条目先生效。
-- **跨工作区**：翻全部工作区（allWorkspaces）只主人侧可用，外人侧直接拒。
+- **跨工作区**：翻全部工作区（allWorkspaces）只主人侧可用，外人侧直接拒；主人侧也可经 `workspace.allowlist` 只放开到名单前缀目录，外人侧不享受该名单。
 - **未归类条目**（`frames.cwd` 空）：入库不阻断；日常 list / find 不可见，不混进目录结果；仅主人通道通过管理动作查看。管理动作 `orphans`（列未归类会话）、`reassign`（把某会话帧批量归入指定目录）、`collect`（手动归档）、`gc`（清冷存 / 连带删条目）、`diag`（只读诊断）、`usage-report`（脱敏标定报文）只挂面板动作接口与 `scripts/admin.mjs` 命令行，本体 MCP 工具面不注册、调不动。
 - **兜底**：直调 / 测试无任何执行上下文按主人侧兼容放行；运行时有上下文但解析不出会话 id，保守按外人侧收紧（无 sessionId 全隐藏），不默认主人侧放行；宿主侧受众上下文取不到目录时保守拒绝并回具体原因，不退化成全库；主人看未归类走单独管理动作。
 - **遗留**：发送者号两层兜底——先按会话 + 时间 + 原话回挂桥本地历史（`bridgeIdAttachEnabled`），对不上且剥出了昵称的再按昵称反查唯一号（`nicknameIdAttachEnabled`）；桥历史缺失、一对多歧义、查不到仍留空不猜。昵称只作补号线索与显示，不作分人依据；反查号属敏感字段，不进导出报文、不进检索出口标注。引用对象号桥历史当前不落，引用跨群可见待桥补字段后再接。
@@ -511,11 +516,11 @@ lib/
       budget.js                  动作额度与时间窗口记账、剩余额度核算（thinking 独立分账）
       thinking-cold.js           reasoning 冷存读取：按 entryId（回退 sessionId+seq）回查单条，只读不回写
       excerpt.js                 出口摘录卫生（短标签 / 路径占位 / 控制字剥除、空白折叠、按预算截断）
-      log.js                     查询日志记录（query / action / 命中数 / 耗时 / note；note 成功记版本+打分分量指纹+六段计时指纹，失败记原因）
+      log.js                     查询日志记录（query / action / 命中数 / 耗时 / note；note 成功记版本+打分分量指纹+六段计时指纹与 attach 子段，失败记原因）
   fish/                          fish（dsh/cordis）适配层：把宿主契约与流水格式翻译成内核中立模型
     index.js                    插件契约 apply(ctx)；her_xinhai 工具注册与 execute 分发；受众上下文解析；降级兜底
     config.js                   fish 数据目录路径推导（fishRoot / dshHome）
-    panel.js                    面板后端：回环路由（只读快照 / 写设置覆盖层）、白名单校验、两层合并、只读库状态快照
+    panel.js                    面板后端：回环路由（只读快照 / 写设置覆盖层）、回环 Host + 写操作同源校验、白名单校验、两层合并、只读库状态快照
     client.js                   面板前端 bundle：设置卡（日常档 / 进阶折叠区 / 只读快照），IIFE 经宿主 ModuleLoader 挂载
     store.js                    落库包装：把 fish 桥接剥壳注入内核 writer
     auto-collect.js             两路自动钩子（压缩落定单补 / 静止轮询兜底），分源开关与停用回收
@@ -536,7 +541,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 
 - **冷热分层**：SQLite 帧库；身份字段、侧车占位行、规则版实体、结构化日期落库；冷存不进首轮索引。
 - **检索口径**：BM25 + CJK 切词；停用功能字（虚词 / 代词 / 高频泛动词）入库侧不进倒排、查询侧不进候选；实体 person 剔角色泛称 / 编号 / 残片。外人侧检索在 SQL 层下推 `f.scene = 'group'`，私聊旧稿对群不可见，条目可见性仍由身份矩阵后滤。
-- **工作区目录墙**：目录经 `normalizeCwd` 归一（反斜杠转斜杠、去尾斜杠、Windows 小写）后按**精确等值**匹配（`f.cwd = ?`，非 LIKE 包含）；采集侧另有 cwd 前缀白名单 `collect.scope`（见采集边界）。
+- **工作区目录墙**：目录经 `normalizeCwd` 归一（反斜杠转斜杠、去尾斜杠、Windows 小写）；默认按**精确等值**匹配当前目录（`f.cwd = ?`，非 LIKE 包含）。主人侧配置 `workspace.allowlist` 后，名单前缀按树下匹配（等值或 `prefix/%`）一并纳入；采集侧另有独立前缀白名单 `collect.scope`，两者各管各的。
 - **索引口径**：`toolRefs`、`thinking` 只落帧级 / 条目元信息，不切词进 `terms` 倒排；reasoning 原文按会话落 `cold/<sessionId>/reasoning.jsonl` 冷存，`entries.thinkingRef` 存相对指针，原文不进正文列与倒排。
 - **撤回标记**：`tombstone` 列读时自过滤；解析层预留撤回识别口（`deleted/recalled/withdrawn/removed/revoked` 字段或撤回类事件 type 命中即写碑、不进倒排）。当前 v4 流水不带撤回信号、宿主不推撤回源，识别分支空转，不自行产生墓碑条目。
 - **改稿覆盖**：`surfaceOp.replace`（`startSeq`/`endSeq` 闭区间）标记新稿覆盖旧 seq 区间；落库时同 seq 改稿归并一行并清旧词项 / 实体 / 侧车，区间内在库旧条目打墓碑清派生，找不到旧条目的 seq 跳过；append 消息不受影响。
@@ -552,7 +557,7 @@ test/                           纯函数单测与回归考卷（见 docs/regres
 
 `npm test`（`node --test test/`）。各模块覆盖与用例口径见 `docs/regression.md`；其中：
 
-- `test/panel.test.mjs`：面板后端——白名单放行 / 焊死项拒收、两层深拼、回环主机校验、覆盖层删键回落、只读快照计数与脱敏、前后端可写路径交叉对齐。
+- `test/panel.test.mjs`：面板后端——白名单放行 / 焊死项拒收、两层深拼、回环主机与写操作同源校验、覆盖层删键回落、只读快照计数与脱敏、前后端可写路径交叉对齐。
 - `test/client.test.mjs`：面板前端契约——IIFE 注册、factory 产物注入与组件、端点路径、zh/en 字典键一致。
 
 ### 运行要求与测试钩子

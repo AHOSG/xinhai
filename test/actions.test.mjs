@@ -93,6 +93,11 @@ test('find：按实词命中会话 A，短摘录；分数默认不显示，detai
     assert.ok(res.hits.length > 0)
     assert.match(res.text, /环带/)
     assert.doesNotMatch(res.text, /bm/)
+    assert.ok(Number.isInteger(res.timings.attach) && res.timings.attach >= 0, 'find 缺 attach 段')
+    for (const k of ['attachPost', 'attachMark', 'attachEcho', 'attachLoop', 'attachStats', 'attachPack']) {
+      assert.ok(Number.isInteger(res.timings[k]) && res.timings[k] >= 0, `find 缺 attach 子段 ${k}`)
+    }
+    assert.ok(Number.isInteger(res.timings.attachShown) && res.timings.attachShown >= 0, 'find 缺出口条数')
     const resDetail = runAction(db, 'find', { query: '星图环带', detail: true }, budget)
     assert.match(resDetail.text, /bm/)
   } finally {

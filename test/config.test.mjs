@@ -65,6 +65,14 @@ test('collect.scope：默认空数组；覆盖去空去重保序；非数组回�
   assert.deepEqual(resolveConfig({ collect: { scope: 'not-an-array' } }).collect.scope, [])
 })
 
+test('workspace.allowlist：默认空数组；逐项规整去空去重；非数组回空；与 collect.scope 独立', () => {
+  assert.deepEqual(resolveConfig({}).workspace.allowlist, [])
+  const cfg = resolveConfig({ workspace: { allowlist: ['C:/fish/home/', ' C:/fish/home ', ''] } })
+  assert.deepEqual(cfg.workspace.allowlist, ['c:/fish/home'])
+  assert.deepEqual(resolveConfig({ workspace: { allowlist: 'not-an-array' } }).workspace.allowlist, [])
+  assert.deepEqual(cfg.collect.scope, [])
+})
+
 test('audience 名单：默认空数组；白 / 黑名单去空去重保序；非数组回空', () => {
   assert.deepEqual(resolveConfig({}).audience.whitelist, [])
   assert.deepEqual(resolveConfig({}).audience.blacklist, [])

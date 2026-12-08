@@ -194,6 +194,27 @@ test('查询切词：停用单字不进 contentTerms，实词单字保留', () =
   assert.ok(q.contentTerms.includes('光'))
 })
 
+test('被双字覆盖单字去重：开关开剔被覆盖单字，独立单字保留；开关关旧行为不变', () => {
+  // 连续双字段「黄昏」：黄、昏均被「黄昏」覆盖。
+  const on = prepareQuery('黄昏', {}, { dropCoveredSingle: true })
+  assert.deepEqual(on.contentTerms, ['黄昏'])
+  const off = prepareQuery('黄昏', {}, { dropCoveredSingle: false })
+  assert.ok(off.contentTerms.includes('黄昏'))
+  assert.ok(off.contentTerms.includes('黄'))
+  assert.ok(off.contentTerms.includes('昏'))
+
+  // 双字段与独立单字被空格隔开：独立单字「灯」不在任何双字并集里，保留。
+  const mixed = prepareQuery('环带 灯', {}, { dropCoveredSingle: true })
+  assert.ok(mixed.contentTerms.includes('环带'))
+  assert.ok(mixed.contentTerms.includes('灯'))
+  assert.ok(!mixed.contentTerms.includes('环'))
+  assert.ok(!mixed.contentTerms.includes('带'))
+
+  // 纯单字查询：无长度 ≥2 词，covered 集为空，单字全保留。
+  const bare = prepareQuery('灯', {}, { dropCoveredSingle: true })
+  assert.deepEqual(bare.contentTerms, ['灯'])
+})
+
 test('查询抽段：≥3 字连续 CJK 段进 phrases，双字与拉丁整词不收', () => {
   const q = prepareQuery('文件资源管理器 node 环带')
   assert.ok(q.phrases.includes('文件资源管理器'))

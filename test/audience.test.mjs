@@ -13,8 +13,11 @@ import {
   gateAudience,
 } from '../lib/core/recall/audience.js'
 
-test('场景二分类：group＝外人侧；私聊 / 频道 / 判不出 / 缺字段兜底主人侧', () => {
+test('场景二分类：group＝外人侧；私聊 / 频道 / 判不出 / 缺字段兜底主人侧；大小写空格先归一', () => {
   assert.equal(classifySide('group'), SIDE.GUEST)
+  assert.equal(classifySide('Group '), SIDE.GUEST)
+  assert.equal(classifySide('GROUP'), SIDE.GUEST)
+  assert.equal(classifySide(' group '), SIDE.GUEST)
   assert.equal(classifySide('private'), SIDE.OWNER)
   assert.equal(classifySide('channel'), SIDE.OWNER)
   assert.equal(classifySide(''), SIDE.OWNER)
@@ -50,6 +53,16 @@ test('entryVisible：主人侧不过滤；外人侧仅当前群 heard', () => {
 
   // 无 audience（内核直调兼容）：不过滤。
   assert.equal(entryVisible({ identity: 'owner', sessionId: 'x' }, null), true)
+})
+
+test('黑名单：本人号或被 @ 的号命中黑名单，外人侧一律隐藏', () => {
+  const aud = buildAudience({ side: SIDE.GUEST, sessionId: 'g1', cwd: 'C:/g', userId: 'X', blacklist: ['B'] })
+  // 本人是黑名单：隐藏。
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g1', userId: 'B', mentionedUserIds: [] }, aud), false)
+  // 黑名单成员被别人 @：外人侧也隐藏，名字不随 @ 泄出。
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g1', userId: 'Y', mentionedUserIds: ['B'] }, aud), false)
+  // 普通同群 heard 仍可见。
+  assert.equal(entryVisible({ identity: 'heard', sessionId: 'g1', userId: 'Y', mentionedUserIds: [] }, aud), true)
 })
 
 test('gateAudience：跨区 / 缺目录按侧别拒绝，放行返回 null', () => {

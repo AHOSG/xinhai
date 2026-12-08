@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, name, featFingerprint, timingFingerprint } from '../lib/fish/index.js'
+import { apply, name, featFingerprint, timingFingerprint, boundaryFingerprint } from '../lib/fish/index.js'
 import { openDb } from '../lib/core/db.js'
 import { DEFAULTS, resolveConfig, ALL_FEATURES_ON } from '../lib/core/config.js'
 
@@ -265,11 +265,22 @@ test('查询日志指纹：带版本号，打分分量按开关出 1/0；全关�
   assert.match(on, /phrase=1,entity=1,ident=1,recall=1,cover=1/)
 })
 
-test('分段计时指纹：六段毫秒出串，缺结果落空串，非有限值落 0', () => {
-  const t = timingFingerprint({ query: 1, recall: 2.7, stats: 0, features: 3, score: 4, rank: 1 })
-  assert.equal(t, 'q=1,r=2,s=0,f=3,sc=4,k=1')
+test('分段计时指纹：六段+attach 毫秒出串，缺结果落空串，非有限值落 0', () => {
+  const t = timingFingerprint({ query: 1, recall: 2.7, stats: 0, features: 3, score: 4, rank: 1, attach: 5 })
+  assert.equal(t, 'q=1,r=2,s=0,f=3,sc=4,k=1,a=5')
   assert.equal(timingFingerprint(undefined), '')
   assert.equal(timingFingerprint(null), '')
   const nan = timingFingerprint({ query: NaN, recall: undefined, stats: 0, features: 0, score: 0, rank: 0 })
   assert.match(nan, /q=0,r=0/)
+  assert.match(nan, /a=0/)
+  const sub = timingFingerprint({ query: 1, recall: 2, stats: 0, features: 3, score: 4, rank: 1, attach: 5, attachPost: 0, attachMark: 4, attachEcho: 22, attachLoop: 22, attachStats: 169, attachPack: 0, attachShown: 10 })
+  assert.match(sub, /; ap=0,am=4,ae=22,al=22,as=169,ak=0,n=10/)
+})
+
+test('边界段指纹：setup/core/post 出串，缺结果落空串，非有限值落 0', () => {
+  assert.equal(boundaryFingerprint({ setup: 2, core: 180.4, post: 3.9 }), 'setup=2,core=180,post=3')
+  assert.equal(boundaryFingerprint(undefined), '')
+  assert.equal(boundaryFingerprint(null), '')
+  const nan = boundaryFingerprint({ setup: NaN, core: undefined, post: 0 })
+  assert.match(nan, /setup=0,core=0,post=0/)
 })

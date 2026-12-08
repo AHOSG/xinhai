@@ -138,7 +138,7 @@ test('未归类条目：日常 list 隐藏；orphans 列出；reassign 归类后
     const budget = new BudgetTracker(DEFAULTS.budget)
 
     const hidden = runAction(db, 'list', { __audience: owner('') }, budget)
-    // 主人侧缺目录被 0.5 门拦；这里用显式跨区验证未归类不混进日常目录结果。
+    // 主人侧缺目录被目录门硬拦；这里用显式跨区验证未归类不混进日常目录结果。
     const all = runAction(db, 'list', { allWorkspaces: true, __audience: owner('') }, budget)
     assert.doesNotMatch(all.text, /还没归目录的残片问句/)
 

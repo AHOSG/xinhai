@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { termFrequencies } from '../lib/core/ingest/terms.js'
 import { prepareQuery } from '../lib/core/recall/query.js'
+import { isAntonym, filterSynonymGroups } from '../lib/core/recall/pairs.js'
 import { resolveConfig } from '../lib/core/config.js'
 
 test('追加停用单字不进入库词频（内置表不受影响）', () => {
@@ -60,4 +61,28 @@ test('缺省 custom 为空表，不内置任何追加项', () => {
   assert.deepEqual(cfg.custom.stopSingle, [])
   assert.deepEqual(cfg.custom.synonyms, [])
   assert.deepEqual(cfg.custom.aliases, [])
+})
+
+test('反义参照表：表内硬反义命中，表外近义放行', () => {
+  assert.ok(isAntonym('喜欢', '讨厌'), '表内反义对命中')
+  assert.ok(!isAntonym('喜欢', '喜爱'), '表外近义不误判反义')
+  const kept = filterSynonymGroups([['喜欢', '讨厌'], ['环带', '星环']])
+  assert.deepEqual(kept, [['环带', '星环']], '含反义的整组剔出，同向组保留')
+})
+
+test('同义组：含硬反义对的整组不扩展，不把反义词拉进召回', () => {
+  const q = prepareQuery('喜欢', { synonyms: [['喜欢', '讨厌']] })
+  assert.ok(!q.expansions.some((e) => e.term === '讨厌'), '反义「讨厌」不被扩展')
+  const ok = prepareQuery('环带', { synonyms: [['环带', '星环']] })
+  assert.ok(ok.expansions.some((e) => e.term === '星环'), '同向组照常扩展')
+})
+
+test('别名：跨两组的歧义词不参与互通，不硬归并实体', () => {
+  const aliases = [['沐点', '点点'], ['点点', '沐点点']]
+  const byStandard = prepareQuery('沐点', { aliases })
+  assert.ok(!byStandard.expansions.some((e) => e.kind === 'alias'), '「沐点」不扩到歧义别名')
+  const byAmbiguous = prepareQuery('点点', { aliases })
+  assert.ok(!byAmbiguous.expansions.some((e) => e.kind === 'alias'), '歧义词「点点」不反查')
+  const byOther = prepareQuery('沐点点', { aliases })
+  assert.ok(!byOther.expansions.some((e) => e.term === '点点'), '同组歧义别名仍跳过')
 })

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULTS, resolveConfig } from '../lib/core/config.js'
 import {
-  FileStore, deepMerge, isAllowedPath, isAdmitted, buildState, pkg, VERSION,
+  FileStore, deepMerge, isAllowedPath, isAdmitted, isSameOrigin, buildState, pkg, VERSION,
 } from '../lib/fish/panel.js'
 import { resolvePaths } from '../lib/fish/config.js'
 
@@ -58,6 +58,22 @@ test('isAdmitted：只放行回环主机，跨源主机拒收', () => {
   assert.equal(admit('192.168.1.8'), false)
   assert.equal(admit(''), false)
   assert.equal(admit(undefined), false)
+})
+
+test('isSameOrigin：同源 Origin / Referer 放行，跨站与 cross-site 拒；无头直连放行', () => {
+  const check = (headers) => isSameOrigin({ headers })
+  // 同源 Origin。
+  assert.equal(check({ host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000' }), true)
+  // 跨站 Origin。
+  assert.equal(check({ host: '127.0.0.1:3000', origin: 'http://example.com' }), false)
+  // sec-fetch-site 标记跨站。
+  assert.equal(check({ host: '127.0.0.1:3000', 'sec-fetch-site': 'cross-site' }), false)
+  // 同源 Referer 回落。
+  assert.equal(check({ host: 'localhost:5173', referer: 'http://localhost:5173/settings' }), true)
+  // 异源 Referer。
+  assert.equal(check({ host: 'localhost:5173', referer: 'http://evil.example/a' }), false)
+  // 无 Origin / Referer（curl / 内部直连）放行。
+  assert.equal(check({ host: '127.0.0.1:3000' }), true)
 })
 
 test('FileStore：串行读写覆盖层，value=null 删除该键回落默认', async () => {

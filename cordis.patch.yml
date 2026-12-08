@@ -76,6 +76,7 @@
         #   identityBoostEnabled: false # 身份类型差异化权重
         #   coverageDemoteEnabled: false # 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤）
         #   phraseBoostEnabled: false  # 整段子串命中加分分量（连续段整段包含，只抬序，不开召回）
+        #   dropCoveredSingleEnabled: false # 被查询内双字相邻覆盖的非停用单字不再单独进召回/打分；独立单字保留，入库倒排不动
         #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）+ read model 时效注
         #   evidenceTagEnabled: false    # find 弱证据标 [勉强对] + 覆盖率来路句（对上 x%）；与行内标记独立
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行
@@ -90,6 +91,11 @@
         # 采集范围 cwd 前缀白名单；空数组 = 默认只采 fishRoot 目录树下会话，其他 workspace 私聊不入库。
         # collect:
         #   scope: []
+
+        # 检索可见目录前缀白名单（只放宽主人侧检索能翻到哪些工作区，与上面 collect.scope 各管各的）；
+        # 前缀匹配（树下都算），空数组 = 只看当前目录；群聊外人侧不享受本名单。
+        # workspace:
+        #   allowlist: []
 
         # 受众名单（只认稳定 QQ 号，昵称不参与匹配）；出厂都为空。
         # whitelist 白名单：除当前群 heard 外，可跨群看到本人发言与被 @ 的条目；

@@ -232,6 +232,21 @@ test('工具回显块：纯回显壳剥净，残留半句原话保留', () => {
   assert.ok(!/已完成|已调用工具|工具调用|growth_commit|已记下|输入|输出|查看|"type"|ev_01/.test(bridged.body))
 })
 
+test('回显 JSON：短片段按壳剔，长 JSON 原话整段保留', () => {
+  const longJson = '"text": "用户原话贴进来的一整段配置说明内容非常非常长，里面还夹着不少标点、路径细节和逐项描述，长度肯定超过八十个字符，这种应当作为原话完整保留下来，不能被回显壳规则当成工具回执整段误剔掉。"'
+  assert.ok(longJson.trim().length > 80)
+  const shell = [
+    '已完成，用时 7秒',
+    '  "type": "utterance",',
+    longJson,
+    '保留这句原话。',
+  ].join('\n')
+  const bridged = unwrapBridge(shell)
+  assert.ok(bridged.body.includes('保留这句原话。'))
+  assert.ok(bridged.body.includes(longJson.trim()))
+  assert.ok(!/"type":/.test(bridged.body))
+})
+
 test('工具回显混排：剥回显壳行与孤立时间戳，句中时间与原话保留', () => {
   const shell = [
     '要去托儿所看看吗',
@@ -323,10 +338,18 @@ test('缝合坨：群聊轮带说话人、私聊轮无说话人，两轮真话�
   assert.ok(!/已完成|用量|群号|1072475746|只写你自己|先把话回给|这条我看得见/.test(bridged.body))
 })
 
-test('路径归一：本地路径替换为占位，不进倒排正文', () => {
-  const norm = normalizeText('看 C:\\Users\\test\\a\\b.js 这个文件')
-  assert.ok(norm.includes('〈路径〉'))
-  assert.ok(!/[A-Za-z]:\\/.test(norm))
+test('路径归一：盘符 / UNC / 相对路径替换为占位，不进倒排正文', () => {
+  const win = normalizeText('看 C:\\Users\\test\\a\\b.js 这个文件')
+  assert.ok(win.includes('〈路径〉'))
+  assert.ok(!/[A-Za-z]:\\/.test(win))
+
+  const unc = normalizeText('共享 \\\\server\\share\\a\\b.txt 里有东西')
+  assert.ok(unc.includes('〈路径〉'))
+  assert.ok(!/server\\share/.test(unc))
+
+  const rel = normalizeText('跳到 ..\\..\\secret\\a.js 别去')
+  assert.ok(rel.includes('〈路径〉'))
+  assert.ok(!/\.\.[\\/]/.test(rel))
 })
 
 test('引用块剥离：[引用 昵称：…] 换占位，本句保留', () => {
