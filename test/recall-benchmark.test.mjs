@@ -64,6 +64,11 @@ const HARD_CASES = [
   { query: '那本小说叫什么来着', match: { sessionId: 'session-C' }, note: '作品名近义提问·难例' },
 ]
 
+/** 负例沉默卷（T-88）：与夹具库四条无词面 / 实体关联，不带 match。 */
+const NEG_CASES = [
+  { query: '深海捕捞配额', negative: true, category: '负例·冷词专名', note: '应沉默' },
+]
+
 test('基准框架自检：夹具正例全部进前 3，Recall@3 = 1', () => {
   const results = runBenchmark(db, CASES)
   for (const r of results) {
@@ -127,8 +132,8 @@ test('buildReport：剥查询句 / 备注 / 正例键，只留序号位次与聚
   assert.equal(report.schema, 'xinhai-benchmark-report/1')
   assert.equal(report.env.entries, 42)
   assert.equal(report.cases.length, 2)
-  assert.deepEqual(report.cases[0], { index: 1, rank: 2, hit: true })
-  assert.deepEqual(report.cases[1], { index: 2, rank: null, hit: false })
+  assert.deepEqual(report.cases[0], { index: 1, rank: 2, hit: true, negative: false, passedFloor: false })
+  assert.deepEqual(report.cases[1], { index: 2, rank: null, hit: false, negative: false, passedFloor: false })
 
   const text = JSON.stringify(report)
   assert.ok(!text.includes('星图环带结构原文句'))
@@ -137,4 +142,70 @@ test('buildReport：剥查询句 / 备注 / 正例键，只留序号位次与聚
   assert.ok(!text.includes('session-A'))
   assert.ok(!text.includes('米饭和青菜'))
   assert.ok(report.privacy.length > 0)
+})
+
+test('normalizeCases：负例带 negative 标记放行，不带匹配键也保留；缺标记又缺匹配键仍滤掉', () => {
+  const input = {
+    cases: [
+      { query: '深海捕捞配额', negative: true, category: '负例·冷词专名' },
+      { query: '剑来', match: { sessionId: 'session-C' }, category: '作品名实体' },
+      { query: '既无标记也无匹配键' },
+    ],
+  }
+  const out = normalizeCases(input)
+  assert.equal(out.length, 2)
+  const neg = out.find((c) => c.negative)
+  assert.ok(neg)
+  assert.equal(neg.match, null)
+  assert.equal(neg.category, '负例·冷词专名')
+  const pos = out.find((c) => !c.negative)
+  assert.equal(pos.category, '作品名实体')
+
+  const bare = normalizeCases([{ query: '  深海配额  ', negative: true }])
+  assert.equal(bare.length, 1)
+  assert.equal(bare[0].query, '深海配额')
+  assert.equal(bare[0].category, '未分类')
+})
+
+test('runBenchmark：负例不找期望条目，记候选数 / 最高分 / 是否过线，rank 恒空、hit 恒假', () => {
+  const results = runBenchmark(db, NEG_CASES)
+  assert.equal(results.length, 1)
+  const r = results[0]
+  assert.equal(r.negative, true)
+  assert.equal(r.rank, null)
+  assert.equal(r.hit, false)
+  assert.equal(typeof r.candidateCount, 'number')
+  assert.ok(r.topScore === null || typeof r.topScore === 'number')
+  assert.equal(typeof r.passedFloor, 'boolean')
+})
+
+test('summarize：正例 Recall 与负例沉默 / 误召分开统计，并按 category 分组拆解', () => {
+  const results = [
+    { query: 'a', note: '', category: '术语混排', negative: false, rank: 1, hit: true, candidateCount: 3, topScore: 0.5, passedFloor: false },
+    { query: 'b', note: '', category: '术语混排', negative: false, rank: null, hit: false, candidateCount: 2, topScore: 0.1, passedFloor: false },
+    { query: 'c', note: '', category: '负例·冷词', negative: true, rank: null, hit: false, candidateCount: 0, topScore: null, passedFloor: false },
+    { query: 'd', note: '', category: '负例·冷词', negative: true, rank: null, hit: false, candidateCount: 1, topScore: 0.3, passedFloor: true },
+  ]
+  const s = summarize(results)
+  assert.equal(s.total, 2)
+  assert.equal(s.recall['@1'], 0.5)
+  assert.equal(s.negative.total, 2)
+  assert.equal(s.negative.falseHit, 1)
+  assert.equal(s.negative.silent, 1)
+  assert.equal(s.negative.topScoreMax, 0.3)
+  assert.equal(s.byCategory['术语混排'].total, 2)
+  assert.equal(s.byCategory['负例·冷词'].negative.falseHit, 1)
+  assert.equal(s.byCategory['负例·冷词'].negative.silent, 1)
+})
+
+test('buildReport：负例带出 negative / passedFloor，仍剥查询句、备注与类别名', () => {
+  const results = [
+    { query: '深海捕捞配额原句', note: '负例备注', category: '负例·冷词', negative: true, rank: null, hit: false, candidateCount: 0, topScore: null, passedFloor: false },
+  ]
+  const report = buildReport(results, { env: { entries: 42 } })
+  assert.deepEqual(report.cases[0], { index: 1, rank: null, hit: false, negative: true, passedFloor: false })
+  const text = JSON.stringify(report)
+  assert.ok(!text.includes('深海捕捞配额原句'))
+  assert.ok(!text.includes('负例备注'))
+  assert.ok(!text.includes('负例·冷词'))
 })

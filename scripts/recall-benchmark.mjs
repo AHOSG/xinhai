@@ -8,30 +8,34 @@
  *   node scripts/recall-benchmark.mjs [--cases <file.json>] [--report]
  *        [--features on|off] [--fish-root <dir>] [--data-dir <dir>]
  *
- * - cases：正例文件（JSON，裸数组或 { cases: [...] }）；缺省读 scripts/bench-cases.json。
- *   格式与填写约束见 scripts/bench-cases.example.json。
+ * - cases：基准文件（JSON，裸数组或 { cases: [...] }）；缺省读 scripts/bench-cases.json。
+ *   正例带 match；负例（沉默卷）带 negative:true、不带 match。格式见 scripts/bench-cases.example.json。
  * - --report：只出脱敏 JSON 报文（位次 + 聚合指标），不带查询句 / 正文 / 会话 id；
  *   不带该参数则在本机打印逐条明细（含查询句，仅供本人回看）。
  *
- * 每条用例：query 当时怎么问；match 期望命中条目 { sessionId } 或 { textIncludes }；note 可选。
+ * 每条用例：query 当时怎么问；正例 match 期望命中条目 { sessionId } 或 { textIncludes }；
+ * 负例 negative:true；category 可选分组标签；note 可选。
  */
 
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { resolvePaths } from '../lib/fish/config.js'
 import { DEFAULTS, ALL_FEATURES_ON } from '../lib/core/config.js'
 import { openDb } from '../lib/core/db.js'
 import { runBenchmark, normalizeCases, summarize, buildReport } from '../lib/core/recall/benchmark.js'
+import { loadLocalFeatures } from './bench-common.mjs'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DEFAULT_CASES = join(SCRIPT_DIR, 'bench-cases.json')
+const SETTINGS_PATH = join(homedir(), '.dsh', 'state', 'dsh-fish-xinhai', 'settings.json')
 
 /** 内置兜底正例（保留旧用法）；优先读外部 cases 文件。 */
 const BUILTIN_CASES = []
 
 function parseArgv(argv) {
-  const out = { features: 'off' }
+  const out = { features: null }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     switch (arg) {
@@ -89,7 +93,7 @@ function main() {
     return
   }
   if (loaded.cases.length === 0) {
-    console.log('正例都不合法：检查 query 与 match（sessionId / textIncludes）是否齐全。')
+    console.log('用例都不合法：正例检查 query 与 match（sessionId / textIncludes）；负例检查 query 与 negative 标记。')
     return
   }
 
@@ -103,16 +107,35 @@ function main() {
   }
 
   try {
-    const features = args.features === 'on' ? ALL_FEATURES_ON : DEFAULTS.features
+    let features
+    let featureSource
+    if (args.features === 'on') {
+      features = ALL_FEATURES_ON
+      featureSource = 'all-on'
+    } else if (args.features === 'off') {
+      features = DEFAULTS.features
+      featureSource = 'defaults-off'
+    } else {
+      const local = loadLocalFeatures(SETTINGS_PATH)
+      features = local.features
+      featureSource = local.source
+    }
     const results = runBenchmark(store.db, loaded.cases, { features })
 
     if (args.report) {
-      const report = buildReport(results, { env: libraryProfile(store.db) })
+      const report = buildReport(results, { env: { ...libraryProfile(store.db), featureSource } })
       console.log(JSON.stringify(report, null, 2))
       return
     }
 
+    console.log(`基准档位：${featureSource}`)
     for (const r of results) {
+      if (r.negative) {
+        const verdict = r.passedFloor ? '误召' : '沉默'
+        const score = r.topScore == null ? '无候选' : `top ${r.topScore.toFixed(3)}`
+        console.log(`⊘ [负例·${verdict}] ${r.query} — ${score}${r.note ? `（${r.note}）` : ''}`)
+        continue
+      }
       const rank = r.rank === null ? '未进候选' : `第 ${r.rank} 条`
       const mark = r.hit && r.rank <= 3 ? '✓' : '✗'
       console.log(`${mark} ${r.query} — ${rank}${r.note ? `（${r.note}）` : ''}`)
@@ -120,9 +143,24 @@ function main() {
     const s = summarize(results)
     const pct = (v) => `${(v * 100).toFixed(1)}%`
     console.log(
-      `\nRecall@1 ${pct(s.recall['@1'])}；Recall@3 ${pct(s.recall['@3'])}；Recall@5 ${pct(s.recall['@5'])}` +
+      `\n正例 Recall@1 ${pct(s.recall['@1'])}；Recall@3 ${pct(s.recall['@3'])}；Recall@5 ${pct(s.recall['@5'])}` +
       `（${s.total} 条；未进候选 ${s.dist.miss}）`,
     )
+    if (s.negative.total > 0) {
+      console.log(
+        `负例沉默 ${s.negative.silent}/${s.negative.total}；误召 ${s.negative.falseHit}/${s.negative.total}` +
+        (s.negative.topScoreMax != null ? `；负例最高分 ${s.negative.topScoreMax.toFixed(3)}` : ''),
+      )
+    }
+    const cats = Object.entries(s.byCategory).filter(([, g]) => g.total > 0 || g.negative.total > 0)
+    if (cats.length > 1 || (cats.length && cats[0][0] !== '未分类')) {
+      console.log('\n分类别拆解：')
+      for (const [cat, g] of cats) {
+        const line = `  ${cat}：正例 ${g.total}，R@3 ${pct(g.recall['@3'])}，沉底 ${g.dist.after5 + g.dist.miss}`
+        const negLine = g.negative.total > 0 ? `；负例误召 ${g.negative.falseHit}/${g.negative.total}` : ''
+        console.log(line + negLine)
+      }
+    }
   } finally {
     store.close()
   }

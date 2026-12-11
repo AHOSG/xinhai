@@ -77,6 +77,8 @@
         #   coverageDemoteEnabled: false # 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤）
         #   phraseBoostEnabled: false  # 整段子串命中加分分量（连续段整段包含，只抬序，不开召回）
         #   dropCoveredSingleEnabled: false # 被查询内双字相邻覆盖的非停用单字不再单独进召回/打分；独立单字保留，入库倒排不动
+        #   tagStopwordFloorEnabled: false # 首句碰中的泛词（idf 低于 tagIdfFloor）不计 tag 位置加成；只压序不开召回
+        #   tagMultiCharOnlyEnabled: false # 首句命中只认双字及以上，单字首句浮层不计 tag；对齐召回多字口径；只压序不开召回
         #   markersEnabled: false       # 行内小标记（思 / ↑ / ↓）+ read model 时效注
         #   evidenceTagEnabled: false    # find 弱证据标 [勉强对] + 覆盖率来路句（对上 x%）；与行内标记独立
         #   toolTraceLineEnabled: false # read 每轮末尾「本轮工具：…」痕迹行

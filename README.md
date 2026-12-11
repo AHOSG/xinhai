@@ -165,6 +165,8 @@ fish 旁路长期记忆归档与检索补充层：离线副本隔离采集、SQL
 | `coverageDemoteEnabled` | 覆盖率软降权：低覆盖条目排序下沉（只压序，不过滤） | `find` 排序 |
 | `phraseBoostEnabled` | 整段子串命中加分：≥3 字连续 CJK 段在正文整段包含（只抬序，不开召回、不进门槛） | `find` 排序 |
 | `dropCoveredSingleEnabled` | 被查询内双字相邻覆盖的非停用单字不再单独进召回/打分；独立单字保留，入库倒排不动 | `find` 查询词项 |
+| `tagStopwordFloorEnabled` | tag 首句命中泛词剔除：首句碰中但 idf 低于 `tagIdfFloor` 的泛词不计 tag 加成（只压序，不开召回、不进门槛） | `find` 排序 |
+| `tagMultiCharOnlyEnabled` | tag 首句命中只认双字及以上词项：单字首句浮层不计 tag 加成（对齐召回多字才成立口径；只压序，不开召回、不进门槛） | `find` 排序 |
 | `usageLogEnabled` | 本地记动作骨架样本（词数 / 命中 / 前 3 分数覆盖 / 点开位次），不存原句与正文 | `find` / `read` 记账；`usage-report` 报文数据 |
 | `usageExportEnabled` | 导出报文才附双字词项；默认关，保守档只给词数与长度 | `usage-report` 报文 `terms` 字段 |
 | `markersEnabled` | 行内挂 `思` / `↑` / `↓`；`read` 的 `model` 行尾挂时效注 | `list` / `find` 行内标记；`read` 时效注 |
@@ -286,6 +288,8 @@ xinhai:
 | `coverageDemoteEnabled` | 覆盖率软降权：融合分乘 `1−λ·(1−cover)`，低覆盖条目下沉；cover=1 不打折，纯单字不打折 | 不按覆盖率压序，候选原样排序；只降序不踢池、不进门槛 |
 | `phraseBoostEnabled` | 整段子串命中分量：≥3 字连续 CJK 段在正文整段包含；段不含标点，不跨句假连续；泛段可按 `phraseIdfFloor` 压 | 不算整段命中，连续搭配只靠词面 / trigram |
 | `dropCoveredSingleEnabled` | 查询内双字拆字符并集，落在并集里的非停用单字不再单独进召回/打分；独立单字仍保留，只动查询侧、入库倒排不动 | 被覆盖单字与独立单字照常进召回/打分（旧行为）；短文本召回分不靠单字重复计兜底 |
+| `tagStopwordFloorEnabled` | 首句碰中的泛词（idf 低于 `tagIdfFloor`）不计 tag 位置加成，有区分度的首句命中仍保留 | 首句碰中即计 tag（旧行为）；只压序不踢池、不进门槛 |
+| `tagMultiCharOnlyEnabled` | 首句命中只认双字及以上词项，单字首句浮层不计 tag 加成，对齐召回多字才成立口径 | 单字 / 双字首句碰中都计 tag（旧行为）；只压序不踢池、不进门槛 |
 
 ### D · 展示出口开关（只影响返回文本，即时生效，不动库）
 

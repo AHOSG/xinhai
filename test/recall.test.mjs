@@ -11,9 +11,10 @@ import { openDb } from '../lib/core/db.js'
 import { parseSession } from '../lib/fish/ingest/parse.js'
 import { ingestSession } from '../lib/core/store/writer.js'
 import { search } from '../lib/core/recall/search.js'
+import { scoreCandidate } from '../lib/core/recall/score.js'
 import { prepareQuery, trigrams } from '../lib/core/recall/query.js'
 import { normalizeCwd } from '../lib/core/ingest/normalize.js'
-import { DEFAULTS } from '../lib/core/config.js'
+import { DEFAULTS, ALL_FEATURES_ON } from '../lib/core/config.js'
 
 let tmp
 let db
@@ -421,4 +422,80 @@ test('分段计时：返回六段非负毫秒；空候选查询也带齐段', ()
   for (const key of ['query', 'recall', 'stats', 'features', 'score', 'rank']) {
     assert.ok(Number.isInteger(empty.timings[key]) && empty.timings[key] >= 0, `空查询缺段 ${key}`)
   }
+})
+
+test('tag 口径：首句碰中词须正文 tfMap 真命中才计 tag；只在首句浮一层不计', () => {
+  const q = prepareQuery('环带结构')
+  const stats = { N: 1, avgLen: 10, idf: new Map() }
+  const makeCand = (tfKeys) => ({
+    entryId: 'c-tag',
+    textNorm: '环带结构外壳',
+    firstSentence: '环带结构外壳',
+    identity: 'user',
+    chars: 8,
+    recallBoost: 0,
+    tfMap: new Map(tfKeys.map((k) => [k, 1])),
+  })
+  const inBody = scoreCandidate(makeCand(q.contentTerms), q, stats)
+  const headOnly = scoreCandidate(makeCand([]), q, stats)
+  assert.ok(inBody.tag >= 1, '正文词面真命中应计入 tag')
+  assert.equal(headOnly.tag, 0, '只在首句出现、正文 tfMap 无该词不应计 tag')
+})
+
+test('tag 泛词门槛：开关开时低 idf 首句命中不计 tag、高 idf 保留；关时维持旧行为', () => {
+  const q = prepareQuery('环带结构 外壳')
+  assert.ok(q.contentTerms.length >= 2, '夹具应拆出两个实词')
+  const [hiTerm, loTerm] = q.contentTerms
+  const stats = { N: 1, avgLen: 10, idf: new Map([[hiTerm, 1.2], [loTerm, 0.05]]) }
+  const makeCand = () => ({
+    entryId: 'c-tagfloor',
+    textNorm: '环带结构 外壳 补充内容',
+    firstSentence: '环带结构 外壳',
+    identity: 'user',
+    chars: 12,
+    recallBoost: 0,
+    tfMap: new Map(q.contentTerms.map((k) => [k, 1])),
+  })
+  const off = scoreCandidate(makeCand(), q, stats, {
+    features: { ...ALL_FEATURES_ON, tagStopwordFloorEnabled: false },
+    tagIdfFloor: 0.1,
+  })
+  assert.ok(off.tag >= 2, '门槛关时首句真命中的两词都计 tag')
+
+  const on = scoreCandidate(makeCand(), q, stats, {
+    features: { ...ALL_FEATURES_ON, tagStopwordFloorEnabled: true },
+    tagIdfFloor: 0.1,
+  })
+  assert.equal(on.tag, 1, '门槛开时低 idf 泛词不计 tag，只留高 idf 命中')
+
+  const noFloor = scoreCandidate(makeCand(), q, stats, {
+    features: { ...ALL_FEATURES_ON, tagStopwordFloorEnabled: true },
+    tagIdfFloor: 0,
+  })
+  assert.ok(noFloor.tag >= 2, 'floor=0 时不压制，维持旧行为')
+})
+
+test('tag 双字口径：开关开时单字首句浮层不计 tag、双字保留；关时维持旧行为', () => {
+  const q = {
+    contentTerms: ['外壳', '带'],
+    expansions: [], phrases: [], trigramSet: new Set(), entityTerms: ['外壳'],
+    norm: '外壳 带', pronouns: [],
+  }
+  const stats = { N: 1, avgLen: 10, idf: new Map([['外壳', 1.2], ['带', 1.2]]) }
+  const makeCand = () => ({
+    entryId: 'c-tagmulti',
+    textNorm: '外壳 带 补充内容',
+    firstSentence: '外壳 带',
+    identity: 'user', chars: 12, recallBoost: 0,
+    tfMap: new Map(q.contentTerms.map((k) => [k, 1])),
+  })
+  const off = scoreCandidate(makeCand(), q, stats, {
+    features: { ...ALL_FEATURES_ON, tagMultiCharOnlyEnabled: false },
+  })
+  assert.equal(off.tag, 2, '口径关时双字与单字首句命中都计 tag')
+
+  const on = scoreCandidate(makeCand(), q, stats, {
+    features: { ...ALL_FEATURES_ON, tagMultiCharOnlyEnabled: true },
+  })
+  assert.equal(on.tag, 1, '口径开时单字首句浮层不计 tag，只留双字命中')
 })

@@ -5,3 +5,10 @@ node_modules/
 *.bak
 cold/
 logs/
+# 本机真机基准夹具（含查询句 / 正文片段，不进版本库）
+scripts/bench-cases.json
+scripts/bench-negatives.json
+scripts/bench-neg-attrib-detail.json
+# 本机基准运行产物（报告 / 明细 / 抽样 / 日志，不进版本库；example 夹具除外）
+scripts/*.log
+scripts/bench-*.json
